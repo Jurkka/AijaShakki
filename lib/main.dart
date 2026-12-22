@@ -59,7 +59,6 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
   bool _tietokoneMiettii = false;
   bool _pelaajaAloittaa = true;
 
-
   double _pelaajanPisteet = 0.0;
   double _aijanPisteet = 0.0;
 
@@ -104,8 +103,8 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
     return _lauta.any((rivi) => rivi.any((ruutu) => ruutu == 'X'));
   }
 
-
-  String _valitse(List<String> lista) => lista[_satunnainen.nextInt(lista.length)];
+  String _valitse(List<String> lista) =>
+      lista[_satunnainen.nextInt(lista.length)];
 
   void _vaihdaMykistys() {
     setState(() => _aanet.mykistetty = !_aanet.mykistetty);
@@ -151,12 +150,12 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
           timer.cancel();
           _aikaLoppunut = true;
           _tietokoneMiettii = false;
-          _aanet.soitaTappioTaiAikaLoppu();
-          _kasitteleTasapeli('Erän aika loppui!');
+          _ratkaiseNeljanSuorilla('Aika loppui!');
         }
       });
     });
   }
+
   void _kasitteleAlapainike() {
     if (_otteluLoppu) {
       _aanet.soitaNappi();
@@ -180,7 +179,7 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
               ? 'Ei haittaa! Aina voi ottaa uuden ottelun, hyvin harjoiteltu!'
               : null;
         } else {
-                    _alustaEra(nollaaOttelu: false);
+          _alustaEra(nollaaOttelu: false);
           _tilaTeksti =
               'Erä luovutettu (${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}) • $_tilaTeksti';
 
@@ -231,6 +230,7 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
       });
     }
   }
+
   void _pelaajanSiirto(int rivi, int sarake) {
     if (_lauta[rivi][sarake] != '' ||
         _kierrosLoppu ||
@@ -266,7 +266,6 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
     }
   }
 
- 
   void _aijanSiirto() {
     final (paras, olikoKovaPuolustus) =
         _tekoaly.laskeParasSiirto(_lauta, _valittuAikaMin);
@@ -305,7 +304,6 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
 
   void _kasitteleTasapeli(String syyTeksti, {String? harjoitteluKommentti}) {
     _kierrosLoppu = true;
-    _uhkaRivi = [];
     _onkoVakavaUhka = false;
     _ajastin?.cancel();
 
@@ -336,99 +334,208 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
           '$syyTeksti +0,5 p – Äijä voitti koko ottelun ($pisteetTeksti)!';
       _aijanKommentti = _onkoHarjoittelu
           ? 'Tiukka loppu! Puolikas piste riitti minulle otteluvoittoon. Revanssi?'
-          : null;
-    } else {
-      _tilaTeksti = '$syyTeksti Molemmille 0,5 p ($pisteetTeksti).';
-      _aijanKommentti = _onkoHarjoittelu ? harjoitteluKommentti : null;
-    }
-  }
-  bool _tarkistaVoitto(int rivi, int sarake, String merkki) {
-    final voittorivi = _tekoaly.etsiVoittorivi(_lauta, rivi, sarake, merkki);
+: null;
+} else {
+_tilaTeksti = '$syyTeksti Molemmille 0,5 p ($pisteetTeksti).';
+_aijanKommentti = _onkoHarjoittelu ? harjoitteluKommentti : null;
+}
+}
+  List<List<Point<int>>> _etsiNeljanSuorat(String merkki) {
+    final List<List<Point<int>>> suorat = [];
+    final int koko = _lauta.length;
+    const suunnat = <Point<int>>[
+      Point(0, 1),  // vaaka
+      Point(1, 0),  // pysty
+      Point(1, 1),  // vino alas-oikealle
+      Point(1, -1), // vino alas-vasemmalle
+    ];
 
-    if (voittorivi.isNotEmpty) {
-      _kierrosLoppu = true;
-      _uhkaRivi = [];
-      _onkoVakavaUhka = false;
-      _ajastin?.cancel();
-      _voittorivi = voittorivi;
+    for (int r = 0; r < koko; r++) {
+      for (int s = 0; s < koko; s++) {
+        if (_lauta[r][s] != merkki) continue;
 
-      if (merkki == 'X') {
-        _pelaajanPisteet += 1.0;
-        if (_pelaajanPisteet >= otteluVoittoRaja) {
-          _otteluLoppu = true;
-          _aanet.soitaOtteluVoitto();
-          _tilaTeksti = 'Voitit koko ottelun Äijää vastaan!';
-          _aijanKommentti = _onkoHarjoittelu
-              ? 'Onneksi olkoon mestari! Voitit koko ottelun tyylillä!'
-              : null;
-        } else {
-          _aanet.soitaEraVoitto();
-          _tilaTeksti =
-              'Voitit erän! Tilanne ${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}';
-          _aijanKommentti = _onkoHarjoittelu
-              ? 'Mahtava suoritus! Ansaittu erävoitto sinulle!'
-              : null;
-        }
-      } else {
-        _aijanPisteet += 1.0;
-        _aanet.soitaTappioTaiAikaLoppu();
-        if (_aijanPisteet >= otteluVoittoRaja) {
-          _otteluLoppu = true;
-          _tilaTeksti =
-              'Äijä voitti koko ottelun! (${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)})';
-          _aijanKommentti = _onkoHarjoittelu
-              ? 'Kiitos mahtavasta ottelusta! Otetaanko revanssi?'
-              : null;
-        } else {
-          _tilaTeksti =
-              'Äijä vei erän! Tilanne ${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}';
-          _aijanKommentti = _onkoHarjoittelu
-              ? 'Sainpas rivin kasaan! Hyvä vastus olit, seuraavassa erässä tasoitat!'
-              : null;
+        for (final suunta in suunnat) {
+          final int dr = suunta.x.toInt();
+          final int ds = suunta.y.toInt();
+
+          final int edellinenR = r - dr;
+          final int edellinenS = s - ds;
+          if (edellinenR >= 0 &&
+              edellinenR < koko &&
+              edellinenS >= 0 &&
+              edellinenS < koko &&
+              _lauta[edellinenR][edellinenS] == merkki) {
+            continue;
+          }
+
+          final List<Point<int>> rivi = [];
+          int nr = r;
+          int ns = s;
+          while (nr >= 0 &&
+              nr < koko &&
+              ns >= 0 &&
+              ns < koko &&
+              _lauta[nr][ns] == merkki) {
+            rivi.add(Point(nr, ns));
+            nr += dr;
+            ns += ds;
+          }
+
+          if (rivi.length >= 4) {
+            suorat.add(rivi);
+          }
         }
       }
-      return true;
     }
+    return suorat;
+  }
 
-    if (!_lauta.any((r) => r.contains(''))) {
+void _kasitteleEraVoitto(
+String voittajaMerkki, {
+String? customEraTeksti,
+String? customOtteluTeksti,
+String? customHarjoitteluKommentti,
+}) {
+_kierrosLoppu = true;
+_onkoVakavaUhka = false;
+_ajastin?.cancel();
+if (voittajaMerkki == 'X') {
+_pelaajanPisteet += 1.0;
+final pisteet =
+'${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}';
+if (_pelaajanPisteet >= otteluVoittoRaja) {
+_otteluLoppu = true;
+_aanet.soitaOtteluVoitto();
+_tilaTeksti =
+customOtteluTeksti ?? 'Voitit koko ottelun Äijää vastaan!';
+_aijanKommentti = _onkoHarjoittelu
+? (customHarjoitteluKommentti ??
+'Onneksi olkoon mestari! Voitit koko ottelun tyylillä!')
+: null;
+} else {
+_aanet.soitaEraVoitto();
+_tilaTeksti = customEraTeksti ?? 'Voitit erän! Tilanne $pisteet';
+_aijanKommentti = _onkoHarjoittelu
+? (customHarjoitteluKommentti ??
+'Mahtava suoritus! Ansaittu erävoitto sinulle!')
+: null;
+}
+} else {
+_aijanPisteet += 1.0;
+final pisteet =
+'${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}';
+_aanet.soitaTappioTaiAikaLoppu();
+if (_aijanPisteet >= otteluVoittoRaja) {
+_otteluLoppu = true;
+_tilaTeksti =
+customOtteluTeksti ?? 'Äijä voitti koko ottelun! ($pisteet)';
+_aijanKommentti = _onkoHarjoittelu
+? (customHarjoitteluKommentti ??
+'Kiitos mahtavasta ottelusta! Otetaanko revanssi?')
+: null;
+} else {
+_tilaTeksti = customEraTeksti ?? 'Äijä vei erän! Tilanne $pisteet';
+_aijanKommentti = _onkoHarjoittelu
+? (customHarjoitteluKommentti ??
+'Sainpas rivin kasaan! Hyvä vastus olit, seuraavassa erässä tasoitat!')
+: null;
+}
+}
+}
+  void _ratkaiseNeljanSuorilla(String syyAlku) {
+    final xSuorat = _etsiNeljanSuorat('X');
+    final oSuorat = _etsiNeljanSuorat('O');
+    final int xNeloset = xSuorat.length;
+    final int oNeloset = oSuorat.length;
+
+    final xRuudut = [for (final suora in xSuorat) ...suora];
+    final oRuudut = [for (final suora in oSuorat) ...suora];
+
+    if (xNeloset > oNeloset) {
+      _voittorivi = xRuudut;
+      _uhkaRivi = oRuudut;
+      _onkoVakavaUhka = false;
+
+      final pisteet =
+          '${_muotoilePisteet(_pelaajanPisteet + 1.0)}–${_muotoilePisteet(_aijanPisteet)}';
+      _kasitteleEraVoitto(
+        'X',
+        customEraTeksti:
+            '$syyAlku Voitit erän 4:n suorilla ($xNeloset–$oNeloset)! Tilanne $pisteet',
+        customOtteluTeksti:
+            '$syyAlku Voitit koko ottelun 4:n suorilla ($xNeloset–$oNeloset)!',
+        customHarjoitteluKommentti:
+            '$syyAlku Veit erän 4:n suorilla $xNeloset–$oNeloset! Hienosti pelattu!',
+      );
+    } else if (oNeloset > xNeloset) {
+      _voittorivi = oRuudut;
+      _uhkaRivi = xRuudut;
+      _onkoVakavaUhka = false;
+
+      final pisteet =
+          '${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet + 1.0)}';
+      _kasitteleEraVoitto(
+        'O',
+        customEraTeksti:
+            '$syyAlku Äijä vei erän 4:n suorilla ($oNeloset–$xNeloset)! Tilanne $pisteet',
+        customOtteluTeksti:
+            '$syyAlku Äijä voitti koko ottelun 4:n suorilla ($oNeloset–$xNeloset)!',
+        customHarjoitteluKommentti:
+            '$syyAlku Minulla oli enemmän 4:n suoria ($oNeloset–$xNeloset)! Revanssi?',
+      );
+    } else {
+      _voittorivi = [...xRuudut, ...oRuudut];
+      _uhkaRivi = [];
+      _onkoVakavaUhka = false;
+
       _aanet.soitaNappi();
       _kasitteleTasapeli(
-        'Lauta täynnä – tasapeli!',
+        '$syyAlku 4:n suorat tasan ($xNeloset–$oNeloset).',
         harjoitteluKommentti:
-            'Olipa tasainen vääntö! Koko lauta täyteen, molemmille puolikas piste!',
+            '$syyAlku 4:n suorat tasan $xNeloset–$oNeloset – jaetaan pisteet!',
       );
-      return true;
     }
-
-    _tilaTeksti = 'Sinun vuorosi (X)';
-    return false;
   }
 
-  String _muotoileAika(int sek) =>
-      '${(sek ~/ 60).toString().padLeft(2, '0')}:${(sek % 60).toString().padLeft(2, '0')}';
 
-  String _muotoilePisteet(double p) {
-    if ((p - p.round()).abs() < 0.01) {
-      return p.round().toString();
-    }
-    return p.toStringAsFixed(1).replaceAll('.', ',');
+bool _tarkistaVoitto(int rivi, int sarake, String merkki) {
+final voittorivi = _tekoaly.etsiVoittorivi(_lauta, rivi, sarake, merkki);
+if (voittorivi.isNotEmpty) {
+_uhkaRivi = []; 
+_voittorivi = voittorivi;
+_onkoVakavaUhka = false;
+_kasitteleEraVoitto(merkki);
+return true;
+}
+  if (!_lauta.any((r) => r.contains(''))) {
+    _ratkaiseNeljanSuorilla('Lauta täynnä!');
+    return true;
   }
 
-  String _vaikeustasoTeksti() {
-    if (_onkoHarjoittelu) return 'Alle 10 v. (ei aikarajaa)';
-    if (_valittuAikaMin == 5) return '10–60 v. (5 min)';
-    return 'Yli 60 v. (3 min)';
-  }
-
-  Widget _muteNappi() => IconButton(
-        icon: Icon(
-          _aanet.mykistetty ? Icons.volume_off : Icons.volume_up,
-          color: _aanet.mykistetty ? Colors.grey : Colors.indigo,
-        ),
-        tooltip: _aanet.mykistetty ? 'Äänet päälle' : 'Mykistä äänet',
-        onPressed: _vaihdaMykistys,
-      );
-
+_tilaTeksti = 'Sinun vuorosi (X)';
+return false;
+}
+String _muotoileAika(int sek) =>
+'${(sek ~/ 60).toString().padLeft(2, '0')}:${(sek % 60).toString().padLeft(2, '0')}';
+String _muotoilePisteet(double p) {
+if ((p - p.round()).abs() < 0.01) {
+return p.round().toString();
+}
+return p.toStringAsFixed(1).replaceAll('.', ',');
+}
+String _vaikeustasoTeksti() {
+if (_onkoHarjoittelu) return 'Alle 10 v. (ei aikarajaa)';
+if (_valittuAikaMin == 5) return '10–60 v. (5 min)';
+return 'Yli 60 v. (3 min)';
+}
+Widget _muteNappi() => IconButton(
+icon: Icon(
+_aanet.mykistetty ? Icons.volume_off : Icons.volume_up,
+color: _aanet.mykistetty ? Colors.grey : Colors.indigo,
+),
+tooltip: _aanet.mykistetty ? 'Äänet päälle' : 'Mykistä äänet',
+onPressed: _vaihdaMykistys,
+);
   @override
   Widget build(BuildContext context) {
     if (_valittuAikaMin == null) {
