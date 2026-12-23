@@ -26,28 +26,28 @@ class AijaTekoaly {
 
   final Random _satunnainen = Random();
 
-  /// Tunnistaa harjoittelutilassa Äijän vaaralliset 3 ja 4 peräkkäisen O-merkin jonot
-  UhkaTulos tarkistaAijanUhat(List<List<String>> lauta) {
+    /// Tunnistaa vaaralliset 3 ja 4 peräkkäisen merkin jonot (oletuksena Äijän 'O')
+  UhkaTulos tarkistaAijanUhat(List<List<String>> lauta, {String merkki = 'O'}) {
     final Set<Point<int>> loydetyt = {};
     int maxPituus = 0;
     int maxAvoimet = 0;
 
     for (int r = 0; r < koko; r++) {
       for (int s = 0; s < koko; s++) {
-        if (lauta[r][s] != 'O') continue;
+        if (lauta[r][s] != merkki) continue;
 
         for (final suunta in suunnat) {
           final prevR = r - suunta[0];
           final prevS = s - suunta[1];
-          if (_onLaudalla(prevR, prevS) && lauta[prevR][prevS] == 'O') {
+          if (_onLaudalla(prevR, prevS) && lauta[prevR][prevS] == merkki) {
             continue;
           }
 
           final List<Point<int>> jono = [];
           int cr = r;
           int cs = s;
-          while (_onLaudalla(cr, cs) && lauta[cr][cs] == 'O') {
-            jono.add(Point(cr, cs));
+          while (_onLaudalla(cr, cs) && lauta[cr][cs] == merkki) {
+            jono.add(Point<int>(cr, cs));
             cr += suunta[0];
             cs += suunta[1];
           }
@@ -83,7 +83,7 @@ class AijaTekoaly {
       return UhkaTulos(
         ruudut: loydetyt.toList(),
         viesti:
-            'Uhkavaroitus! Minulla on jo neljä O-merkkiä rivissä – estä viides laittamalla X vapaaseen päähän!',
+            'Uhkavaroitus! Minulla on jo neljä $merkki-merkkiä rivissä – estä viides laittamalla X vapaaseen päähän!',
         vakava: true,
       );
     }
@@ -91,7 +91,7 @@ class AijaTekoaly {
     return UhkaTulos(
       ruudut: loydetyt.toList(),
       viesti:
-          'Puolustusvinkki: Rakensin kolmen O-merkin rivin, jonka molemmat päät ovat auki. Tuki toinen pää heti!',
+          'Puolustusvinkki: Rakensin kolmen $merkki-merkin rivin, jonka molemmat päät ovat auki. Tuki toinen pää heti!',
       vakava: false,
     );
   }
@@ -130,8 +130,10 @@ class AijaTekoaly {
 
   (Point<int>, bool) laskeParasSiirto(
     List<List<String>> lauta,
-    int? valittuAikaMin,
-  ) {
+    int? valittuAikaMin, {
+    String omaMerkki = 'O',
+  }) {
+    final String vastustajaMerkki = omaMerkki == 'O' ? 'X' : 'O';
     final bool onHarjoittelu = valittuAikaMin == 0;
     final List<({Point<int> piste, int arvo, int puolustus})> ehdokkaat = [];
 
@@ -140,8 +142,8 @@ class AijaTekoaly {
         if (lauta[r][s] != '') continue;
         if (!_onkoNaapureita(lauta, r, s, 2)) continue;
 
-        final int hyokkays = _arvioiRuutu(lauta, r, s, 'O');
-        final int puolustus = _arvioiRuutu(lauta, r, s, 'X');
+        final int hyokkays = _arvioiRuutu(lauta, r, s, omaMerkki);
+        final int puolustus = _arvioiRuutu(lauta, r, s, vastustajaMerkki);
         final int kokonaisPisteet;
 
         if (onHarjoittelu) {
@@ -152,7 +154,7 @@ class AijaTekoaly {
           kokonaisPisteet =
               hyokkays + (puolustus * 0.90).round() + _satunnainen.nextInt(400);
         } else {
-          final int jatko = _arvioiJatkoPotentiaali(lauta, r, s);
+          final int jatko = _arvioiJatkoPotentiaali(lauta, r, s, omaMerkki);
           kokonaisPisteet =
               (hyokkays * 1.25).round() + (puolustus * 1.15).round() + jatko;
         }
@@ -187,18 +189,23 @@ class AijaTekoaly {
     return (valittu.piste, valittu.puolustus >= 1500);
   }
 
-  int _arvioiJatkoPotentiaali(List<List<String>> lauta, int rivi, int sarake) {
+  int _arvioiJatkoPotentiaali(
+    List<List<String>> lauta,
+    int rivi,
+    int sarake,
+    String omaMerkki,
+  ) {
     final etaisyys = (rivi - koko ~/ 2).abs() + (sarake - koko ~/ 2).abs();
     final int keskustaBonus = max(0, (14 - etaisyys) * 12);
 
-    lauta[rivi][sarake] = 'O';
+    lauta[rivi][sarake] = omaMerkki;
     int uhkaSuunnat = 0;
     for (int dr = -1; dr <= 1; dr++) {
       for (int ds = -1; ds <= 1; ds++) {
         if (dr == 0 && ds == 0) continue;
         final nr = rivi + dr;
         final ns = sarake + ds;
-        if (_onLaudalla(nr, ns) && lauta[nr][ns] == 'O') {
+        if (_onLaudalla(nr, ns) && lauta[nr][ns] == omaMerkki) {
           uhkaSuunnat++;
         }
       }
@@ -207,6 +214,7 @@ class AijaTekoaly {
 
     return keskustaBonus + (uhkaSuunnat * 45);
   }
+
 
   bool _onkoNaapureita(
     List<List<String>> lauta,
