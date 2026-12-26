@@ -38,6 +38,13 @@ class SeTaMuisti {
     final viimeVoitot = viimeisetTulokset.where((t) => t > 0).length;
     return (viimeVoitot / viimeisetTulokset.length) * 100.0;
   }
+  double get tappioProsentti {
+    if (viimeisetTulokset.isEmpty) {
+      return pelatutErat == 0 ? 100.0 : (tappiot / pelatutErat) * 100.0;
+    }
+    final viimeTappiot = viimeisetTulokset.where((t) => t < 0).length;
+    return (viimeTappiot / viimeisetTulokset.length) * 100.0;
+  }
 
   String get tasoNimi {
     if (nykyinenTaso == 0) return 'Taso 1 (Harjoittelu)';
@@ -128,17 +135,22 @@ class SeTaTekoaly {
     List<List<String>> lauta,
     SeTaMuisti muisti, {
     String omaMerkki = 'O',
-    double tutkimisAste = 0.03,
+    double? tutkimisAste,
   }) {
+    // Mitä pienempi tappioprosentti (0..100), sitä pienempi satunnainen heilunta
+    final double dynaaminenAste = tutkimisAste ??
+        ((muisti.tappioProsentti / 100.0) * 0.14).clamp(0.005, 0.14);
+
     if (_kokeiltavatPainot.isEmpty) {
       _kokeiltavatPainot = Map<String, double>.from(muisti.painot);
-      if (tutkimisAste > 0) {
+      if (dynaaminenAste > 0) {
         _kokeiltavatPainot.updateAll((key, val) {
-          final muutos = (_satunnainen.nextDouble() - 0.5) * 0.14;
+          final muutos = (_satunnainen.nextDouble() - 0.5) * dynaaminenAste;
           return (val + muutos).clamp(0.75, 1.65);
         });
       }
     }
+
 
     final String vastustaja = omaMerkki == 'O' ? 'X' : 'O';
     final List<({Point<int> piste, double arvo})> ehdokkaat = [];
@@ -284,8 +296,8 @@ class SeTaTekoaly {
       }
     }
 
-    // Automaattinen tason nosto vasta kun nykyisellä tasolla on >= 30 erää ja voitto-% >= 55 %
-    if (muisti.viimeisetTulokset.length >= 30 && muisti.voittoProsentti >= 55.0) {
+    // Automaattinen tason nosto kun nykyisellä tasolla on >= 30 erää ja tappio-% <= 30 %
+    if (muisti.viimeisetTulokset.length >= 30 && muisti.tappioProsentti <= 30.0) {
       if (muisti.nykyinenTaso == 0) {
         muisti.nykyinenTaso = 5;
         muisti.viimeisetTulokset.clear();
@@ -294,6 +306,7 @@ class SeTaTekoaly {
         muisti.viimeisetTulokset.clear();
       }
     }
+
 
     _kokeiltavatPainot = {};
   }
