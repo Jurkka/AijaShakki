@@ -20,16 +20,16 @@ class SeTaMuisti {
     this.nykyinenTaso = 0,
     Map<String, double>? painot,
     List<int>? viimeisetTulokset,
-  })  : painot = painot ?? _oletusPainot(),
-        viimeisetTulokset = viimeisetTulokset ?? [];
+  }) : painot = painot ?? _oletusPainot(),
+       viimeisetTulokset = viimeisetTulokset ?? [];
 
   static Map<String, double> _oletusPainot() => {
-        'hyokkaysKerroin': 1.05,
-        'puolustusKerroin': 1.05,
-        'kaksoisuhkaBonus': 1.0,
-        'keskustaKerroin': 1.0,
-        'hyppyKerroin': 0.9,
-      };
+    'hyokkaysKerroin': 1.65,
+    'puolustusKerroin': 1.65,
+    'kaksoisuhkaBonus': 1.0,
+    'keskustaKerroin': 1.65,
+    'hyppyKerroin': 1.0,
+  };
 
   double get voittoProsentti {
     if (viimeisetTulokset.isEmpty) {
@@ -38,6 +38,7 @@ class SeTaMuisti {
     final viimeVoitot = viimeisetTulokset.where((t) => t > 0).length;
     return (viimeVoitot / viimeisetTulokset.length) * 100.0;
   }
+
   double get tappioProsentti {
     if (viimeisetTulokset.isEmpty) {
       return pelatutErat == 0 ? 100.0 : (tappiot / pelatutErat) * 100.0;
@@ -125,7 +126,8 @@ class SeTaTekoaly {
     if (_laskeUhatRuudussa(lauta, siirto.x, siirto.y, vastustajaMerkki) >= 2) {
       _vastustajanKaksoisuhat++;
     }
-    final etaisyys = (siirto.x - koko ~/ 2).abs() + (siirto.y - koko ~/ 2).abs();
+    final etaisyys =
+        (siirto.x - koko ~/ 2).abs() + (siirto.y - koko ~/ 2).abs();
     if (etaisyys <= 4) _vastustajanKeskustaSiirrot++;
 
     lauta[siirto.x][siirto.y] = alkuperainen;
@@ -138,7 +140,8 @@ class SeTaTekoaly {
     double? tutkimisAste,
   }) {
     // Mitä pienempi tappioprosentti (0..100), sitä pienempi satunnainen heilunta
-    final double dynaaminenAste = tutkimisAste ??
+    final double dynaaminenAste =
+        tutkimisAste ??
         ((muisti.tappioProsentti / 100.0) * 0.14).clamp(0.005, 0.14);
 
     if (_kokeiltavatPainot.isEmpty) {
@@ -150,7 +153,6 @@ class SeTaTekoaly {
         });
       }
     }
-
 
     final String vastustaja = omaMerkki == 'O' ? 'X' : 'O';
     final List<({Point<int> piste, double arvo})> ehdokkaat = [];
@@ -199,7 +201,12 @@ class SeTaTekoaly {
           if (lauta[r][s] != '') continue;
           if (!_onkoNaapureita(lauta, r, s, 2)) continue;
           final uhka = _arvioiSuunnatJaHypyt(
-              lauta, r, s, vastustaja, _kokeiltavatPainot['hyppyKerroin']!);
+            lauta,
+            r,
+            s,
+            vastustaja,
+            _kokeiltavatPainot['hyppyKerroin']!,
+          );
           if (uhka > vastustajanMaxUhka) vastustajanMaxUhka = uhka;
         }
       }
@@ -207,8 +214,9 @@ class SeTaTekoaly {
       lauta[ehdokas.piste.x][ehdokas.piste.y] = '';
 
       // Jos vastustaja saa heti voittavan uhan (>= 18000), rangaistaan siirtoa kovasti
-      final double sakko =
-          vastustajanMaxUhka >= 18000.0 ? 50000.0 : vastustajanMaxUhka * 0.45;
+      final double sakko = vastustajanMaxUhka >= 18000.0
+          ? 50000.0
+          : vastustajanMaxUhka * 0.45;
       final double loppuArvo = ehdokas.arvo - sakko;
 
       if (loppuArvo > parasLoppuArvo) {
@@ -231,10 +239,10 @@ class SeTaTekoaly {
     final double hyppyK = painot['hyppyKerroin']!;
     final double hyokkays =
         _arvioiSuunnatJaHypyt(lauta, r, s, omaMerkki, hyppyK) *
-            painot['hyokkaysKerroin']!;
+        painot['hyokkaysKerroin']!;
     final double puolustus =
         _arvioiSuunnatJaHypyt(lauta, r, s, vastustaja, hyppyK) *
-            painot['puolustusKerroin']!;
+        painot['puolustusKerroin']!;
 
     final int omatUhat = _laskeUhatRuudussa(lauta, r, s, omaMerkki);
     final int vastUhat = _laskeUhatRuudussa(lauta, r, s, vastustaja);
@@ -270,16 +278,18 @@ class SeTaTekoaly {
       muisti.painot.forEach((key, vanhaArvo) {
         final kokeiltuArvo = _kokeiltavatPainot[key] ?? vanhaArvo;
         final ero = kokeiltuArvo - vanhaArvo;
-        muisti.painot[key] =
-            (vanhaArvo + (ero * oppimisNopeus)).clamp(0.75, 1.65);
+        muisti.painot[key] = (vanhaArvo + (ero * oppimisNopeus)).clamp(
+          0.75,
+          1.65,
+        );
       });
     } else if (tulos < 0 && _vastustajanSiirrotYhteensa > 0) {
       // Äijän voitto: tasapainotetaan hyökkäys/puolustus ilman ylärajaan jumiutumista
       if (_vastustajanKaksoisuhat >= 2) {
         muisti.painot['kaksoisuhkaBonus'] =
             (muisti.painot['kaksoisuhkaBonus']! + 0.02).clamp(0.75, 1.65);
-        muisti.painot['hyppyKerroin'] =
-            (muisti.painot['hyppyKerroin']! + 0.015).clamp(0.75, 1.65);
+        muisti.painot['hyppyKerroin'] = (muisti.painot['hyppyKerroin']! + 0.015)
+            .clamp(0.75, 1.65);
       }
       if (_vastustajanKeskustaSiirrot / _vastustajanSiirrotYhteensa > 0.45) {
         muisti.painot['keskustaKerroin'] =
@@ -297,7 +307,8 @@ class SeTaTekoaly {
     }
 
     // Automaattinen tason nosto kun nykyisellä tasolla on >= 30 erää ja tappio-% <= 30 %
-    if (muisti.viimeisetTulokset.length >= 30 && muisti.tappioProsentti <= 30.0) {
+    if (muisti.viimeisetTulokset.length >= 30 &&
+        muisti.tappioProsentti <= 30.0) {
       if (muisti.nykyinenTaso == 0) {
         muisti.nykyinenTaso = 5;
         muisti.viimeisetTulokset.clear();
@@ -306,7 +317,6 @@ class SeTaTekoaly {
         muisti.viimeisetTulokset.clear();
       }
     }
-
 
     _kokeiltavatPainot = {};
   }
@@ -328,114 +338,112 @@ class SeTaTekoaly {
       int avoimet = 0;
 
       int r = rivi + dr;
-int s = sarake + ds;
-while (_onLaudalla(r, s) && lauta[r][s] == merkki) {
-maara++;
-r += dr;
-s += ds;
-}
-final bool etuAuki = _onLaudalla(r, s) && lauta[r][s] == '';
-if (etuAuki) avoimet++;
-int etuHyppyOmat = 0;
-if (etuAuki) {
-int hr = r + dr;
-int hs = s + ds;
-while (_onLaudalla(hr, hs) && lauta[hr][hs] == merkki) {
-etuHyppyOmat++;
-hr += dr;
-hs += ds;
-}
-}
-r = rivi - dr;
-s = sarake - ds;
-while (_onLaudalla(r, s) && lauta[r][s] == merkki) {
-maara++;
-r -= dr;
-s -= ds;
-}
-final bool takaAuki = _onLaudalla(r, s) && lauta[r][s] == '';
-if (takaAuki) avoimet++;
-int takaHyppyOmat = 0;
-if (takaAuki) {
-int hr = r - dr;
-int hs = s - ds;
-while (_onLaudalla(hr, hs) && lauta[hr][hs] == merkki) {
-takaHyppyOmat++;
-hr -= dr;
-hs -= ds;
-}
-}
-if (maara >= 5) {
-pisteet += 100000.0;
-} else if (maara == 4) {
-pisteet += (avoimet == 2) ? 20000.0 : (avoimet == 1 ? 4500.0 : 0.0);
-} else if (maara == 3) {
-pisteet += (avoimet == 2) ? 2200.0 : (avoimet == 1 ? 420.0 : 0.0);
-} else if (maara == 2) {
-pisteet += (avoimet == 2) ? 220.0 : (avoimet == 1 ? 40.0 : 0.0);
-} else {
-pisteet += avoimet * 10.0;
-}
-final int parasHyppy = max(etuHyppyOmat, takaHyppyOmat);
-if (maara < 5 && parasHyppy > 0) {
-final int yht = maara + parasHyppy;
-if (yht >= 4) {
-pisteet += 3200.0 * hyppyKerroin;
-} else if (yht == 3 && avoimet == 2) {
-pisteet += 950.0 * hyppyKerroin;
-}
-}
-}
-return pisteet;
-}
-int _laskeUhatRuudussa(
-List<List> lauta,
-int rivi,
-int sarake,
-String merkki,
-) {
-int uhat = 0;
-for (final suunta in suunnat) {
-final int dr = suunta.x.toInt();
-final int ds = suunta.y.toInt();
-int maara = 1;
-int avoimet = 0;
-int r = rivi + dr;
-int s = sarake + ds;
-while (_onLaudalla(r, s) && lauta[r][s] == merkki) {
-maara++;
-r += dr;
-s += ds;
-}
-if (_onLaudalla(r, s) && lauta[r][s] == '') avoimet++;
-r = rivi - dr;
-s = sarake - ds;
-while (_onLaudalla(r, s) && lauta[r][s] == merkki) {
-maara++;
-r -= dr;
-s -= ds;
-}
-if (_onLaudalla(r, s) && lauta[r][s] == '') avoimet++;
-if ((maara == 3 && avoimet == 2) || (maara == 4 && avoimet >= 1)) {
-uhat++;
-}
-}
-return uhat;
-}
-bool _onkoNaapureita(
-List<List> lauta,
-int rivi,
-int sarake,
-int sade,
-) {
-for (int dr = -sade; dr <= sade; dr++) {
-for (int ds = -sade; ds <= sade; ds++) {
-final nr = rivi + dr;
-final ns = sarake + ds;
-if (_onLaudalla(nr, ns) && lauta[nr][ns] != '') return true;
-}
-}
-return false;
-}
-bool _onLaudalla(int r, int s) => r >= 0 && r < koko && s >= 0 && s < koko;
+      int s = sarake + ds;
+      while (_onLaudalla(r, s) && lauta[r][s] == merkki) {
+        maara++;
+        r += dr;
+        s += ds;
+      }
+      final bool etuAuki = _onLaudalla(r, s) && lauta[r][s] == '';
+      if (etuAuki) avoimet++;
+      int etuHyppyOmat = 0;
+      if (etuAuki) {
+        int hr = r + dr;
+        int hs = s + ds;
+        while (_onLaudalla(hr, hs) && lauta[hr][hs] == merkki) {
+          etuHyppyOmat++;
+          hr += dr;
+          hs += ds;
+        }
+      }
+      r = rivi - dr;
+      s = sarake - ds;
+      while (_onLaudalla(r, s) && lauta[r][s] == merkki) {
+        maara++;
+        r -= dr;
+        s -= ds;
+      }
+      final bool takaAuki = _onLaudalla(r, s) && lauta[r][s] == '';
+      if (takaAuki) avoimet++;
+      int takaHyppyOmat = 0;
+      if (takaAuki) {
+        int hr = r - dr;
+        int hs = s - ds;
+        while (_onLaudalla(hr, hs) && lauta[hr][hs] == merkki) {
+          takaHyppyOmat++;
+          hr -= dr;
+          hs -= ds;
+        }
+      }
+      if (maara >= 5) {
+        pisteet += 100000.0;
+      } else if (maara == 4) {
+        pisteet += (avoimet == 2) ? 20000.0 : (avoimet == 1 ? 4500.0 : 0.0);
+      } else if (maara == 3) {
+        pisteet += (avoimet == 2) ? 2200.0 : (avoimet == 1 ? 420.0 : 0.0);
+      } else if (maara == 2) {
+        pisteet += (avoimet == 2) ? 220.0 : (avoimet == 1 ? 40.0 : 0.0);
+      } else {
+        pisteet += avoimet * 10.0;
+      }
+      final int parasHyppy = max(etuHyppyOmat, takaHyppyOmat);
+      if (maara < 5 && parasHyppy > 0) {
+        final int yht = maara + parasHyppy;
+        if (yht >= 4) {
+          pisteet += 3200.0 * hyppyKerroin;
+        } else if (yht == 3 && avoimet == 2) {
+          pisteet += 950.0 * hyppyKerroin;
+        }
+      }
+    }
+    return pisteet;
+  }
+
+  int _laskeUhatRuudussa(
+    List<List> lauta,
+    int rivi,
+    int sarake,
+    String merkki,
+  ) {
+    int uhat = 0;
+    for (final suunta in suunnat) {
+      final int dr = suunta.x.toInt();
+      final int ds = suunta.y.toInt();
+      int maara = 1;
+      int avoimet = 0;
+      int r = rivi + dr;
+      int s = sarake + ds;
+      while (_onLaudalla(r, s) && lauta[r][s] == merkki) {
+        maara++;
+        r += dr;
+        s += ds;
+      }
+      if (_onLaudalla(r, s) && lauta[r][s] == '') avoimet++;
+      r = rivi - dr;
+      s = sarake - ds;
+      while (_onLaudalla(r, s) && lauta[r][s] == merkki) {
+        maara++;
+        r -= dr;
+        s -= ds;
+      }
+      if (_onLaudalla(r, s) && lauta[r][s] == '') avoimet++;
+      if ((maara == 3 && avoimet == 2) || (maara == 4 && avoimet >= 1)) {
+        uhat++;
+      }
+    }
+    return uhat;
+  }
+
+  bool _onkoNaapureita(List<List> lauta, int rivi, int sarake, int sade) {
+    for (int dr = -sade; dr <= sade; dr++) {
+      for (int ds = -sade; ds <= sade; ds++) {
+        final nr = rivi + dr;
+        final ns = sarake + ds;
+        if (_onLaudalla(nr, ns) && lauta[nr][ns] != '') return true;
+      }
+    }
+    return false;
+  }
+
+  bool _onLaudalla(int r, int s) => r >= 0 && r < koko && s >= 0 && s < koko;
 }

@@ -23,10 +23,9 @@ class AijaTekoaly {
     List<int>.of([1, -1]),
   ];
 
-
   final Random _satunnainen = Random();
 
-    /// Tunnistaa vaaralliset 3 ja 4 peräkkäisen merkin jonot (oletuksena Äijän 'O')
+  /// Tunnistaa vaaralliset 3 ja 4 peräkkäisen merkin jonot (oletuksena Äijän 'O')
   UhkaTulos tarkistaAijanUhat(List<List<String>> lauta, {String merkki = 'O'}) {
     final Set<Point<int>> loydetyt = {};
     int maxPituus = 0;
@@ -147,7 +146,8 @@ class AijaTekoaly {
         final int kokonaisPisteet;
 
         if (onHarjoittelu) {
-          kokonaisPisteet = (hyokkays * 0.72).round() +
+          kokonaisPisteet =
+              (hyokkays * 0.72).round() +
               (puolustus * 0.45).round() +
               _satunnainen.nextInt(1150);
         } else if (valittuAikaMin == 5) {
@@ -159,9 +159,11 @@ class AijaTekoaly {
               (hyokkays * 1.25).round() + (puolustus * 1.15).round() + jatko;
         }
 
-        ehdokkaat.add(
-          (piste: Point(r, s), arvo: kokonaisPisteet, puolustus: puolustus),
-        );
+        ehdokkaat.add((
+          piste: Point(r, s),
+          arvo: kokonaisPisteet,
+          puolustus: puolustus,
+        ));
       }
     }
 
@@ -183,8 +185,9 @@ class AijaTekoaly {
       return (valittu.piste, valittu.puolustus >= 1500);
     }
 
-    final parhaat =
-        ehdokkaat.where((e) => e.arvo == ehdokkaat.first.arvo).toList();
+    final parhaat = ehdokkaat
+        .where((e) => e.arvo == ehdokkaat.first.arvo)
+        .toList();
     final valittu = parhaat[_satunnainen.nextInt(parhaat.length)];
     return (valittu.piste, valittu.puolustus >= 1500);
   }
@@ -214,7 +217,6 @@ class AijaTekoaly {
 
     return keskustaBonus + (uhkaSuunnat * 45);
   }
-
 
   bool _onkoNaapureita(
     List<List<String>> lauta,

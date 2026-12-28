@@ -1,4 +1,5 @@
 import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 class SuurennuslasiWidget extends StatelessWidget {
@@ -20,8 +21,10 @@ class SuurennuslasiWidget extends StatelessWidget {
     const double lasinKoko = 136.0;
     final int koko = lauta.length;
 
-    final double left =
-        (sormi.dx - lasinKoko / 2).clamp(4.0, lautaKoko - lasinKoko - 4.0);
+    final double left = (sormi.dx - lasinKoko / 2).clamp(
+      4.0,
+      lautaKoko - lasinKoko - 4.0,
+    );
     double top = sormi.dy - lasinKoko - 44.0;
     if (4.0 > top) {
       top = (sormi.dy + 36.0).clamp(4.0, lautaKoko - lasinKoko - 4.0);
@@ -73,10 +76,10 @@ class SuurennuslasiWidget extends StatelessWidget {
                               color: !onLaudalla
                                   ? Colors.grey.shade300
                                   : onKeskus
-                                      ? (arvo == ''
-                                          ? Colors.indigo.shade100
-                                          : Colors.red.shade100)
-                                      : const Color(0xFFEEF1F6),
+                                  ? (arvo == ''
+                                        ? Colors.indigo.shade100
+                                        : Colors.red.shade100)
+                                  : const Color(0xFFEEF1F6),
                               borderRadius: BorderRadius.circular(4),
                               border: onKeskus
                                   ? Border.all(
@@ -98,8 +101,8 @@ class SuurennuslasiWidget extends StatelessWidget {
                                 color: arvo == 'O'
                                     ? Colors.pink.shade600
                                     : arvo == 'X'
-                                        ? Colors.indigo
-                                        : Colors.indigo.withValues(alpha: 0.45),
+                                    ? Colors.indigo
+                                    : Colors.indigo.withValues(alpha: 0.45),
                               ),
                             ),
                           ),

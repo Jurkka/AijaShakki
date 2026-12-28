@@ -1,23 +1,39 @@
 import 'dart:math';
 import 'dart:typed_data';
+
 import 'package:audioplayers/audioplayers.dart';
 
 class RetroAanet {
   bool mykistetty = true;
+  bool onkoNhlTeema = false;
   final AudioPlayer _soitin = AudioPlayer();
 
   Future<void> _soitaTaajuudet(
-    List<({double hz, int ms, double voimakkuus})> nuotit,
-  ) async {
+    List<({double hz, int ms, double voimakkuus})> nuotit, {
+    bool urkuSoundi = false,
+    bool summeriSoundi = false,
+  }) async {
     if (mykistetty) return;
     try {
-      final wavData = _luoWav(nuotit);
+      final wavData = _luoWav(
+        nuotit,
+        urkuSoundi: urkuSoundi,
+        summeriSoundi: summeriSoundi,
+      );
       await _soitin.stop();
       await _soitin.play(BytesSource(wavData));
     } catch (_) {}
   }
 
   void soitaPelaajaSiirto() {
+    if (onkoNhlTeema) {
+      // Napakka mailanisku + kiekon napsahdus
+      _soitaTaajuudet([
+        (hz: 210.0, ms: 28, voimakkuus: 0.24),
+        (hz: 680.0, ms: 38, voimakkuus: 0.18),
+      ], summeriSoundi: true);
+      return;
+    }
     _soitaTaajuudet([
       (hz: 440.00, ms: 55, voimakkuus: 0.16),
       (hz: 587.33, ms: 75, voimakkuus: 0.16),
@@ -25,6 +41,14 @@ class RetroAanet {
   }
 
   void soitaAijaSiirto() {
+    if (onkoNhlTeema) {
+      // Hieman matalampi kiekon osuma laitaan
+      _soitaTaajuudet([
+        (hz: 175.0, ms: 32, voimakkuus: 0.24),
+        (hz: 520.0, ms: 42, voimakkuus: 0.18),
+      ], summeriSoundi: true);
+      return;
+    }
     _soitaTaajuudet([
       (hz: 329.63, ms: 60, voimakkuus: 0.16),
       (hz: 261.63, ms: 85, voimakkuus: 0.16),
@@ -32,6 +56,19 @@ class RetroAanet {
   }
 
   void soitaEraVoitto() {
+    if (onkoNhlTeema) {
+      // Klassinen jäähalliurkujen "Charge!"-fanfaari (G4 - C5 - E5 - G5 - E5 - G5)
+      _soitaTaajuudet([
+        (hz: 392.00, ms: 110, voimakkuus: 0.22),
+        (hz: 523.25, ms: 110, voimakkuus: 0.23),
+        (hz: 659.25, ms: 110, voimakkuus: 0.24),
+        (hz: 783.99, ms: 210, voimakkuus: 0.26),
+        (hz: 0.0, ms: 35, voimakkuus: 0.0),
+        (hz: 659.25, ms: 115, voimakkuus: 0.24),
+        (hz: 783.99, ms: 380, voimakkuus: 0.27),
+      ], urkuSoundi: true);
+      return;
+    }
     _soitaTaajuudet([
       (hz: 440.00, ms: 90, voimakkuus: 0.18),
       (hz: 554.37, ms: 90, voimakkuus: 0.18),
@@ -41,6 +78,21 @@ class RetroAanet {
   }
 
   void soitaOtteluVoitto() {
+    if (onkoNhlTeema) {
+      // Maalisummeri + juhlavampi NHL-stadionurku-fanfaari
+      _soitaTaajuudet([
+        (hz: 110.00, ms: 340, voimakkuus: 0.25),
+        (hz: 0.0, ms: 40, voimakkuus: 0.0),
+        (hz: 392.00, ms: 110, voimakkuus: 0.23),
+        (hz: 523.25, ms: 110, voimakkuus: 0.24),
+        (hz: 659.25, ms: 110, voimakkuus: 0.25),
+        (hz: 783.99, ms: 180, voimakkuus: 0.26),
+        (hz: 659.25, ms: 100, voimakkuus: 0.24),
+        (hz: 783.99, ms: 140, voimakkuus: 0.26),
+        (hz: 1046.50, ms: 460, voimakkuus: 0.28),
+      ], urkuSoundi: true);
+      return;
+    }
     _soitaTaajuudet([
       (hz: 440.00, ms: 100, voimakkuus: 0.19),
       (hz: 554.37, ms: 100, voimakkuus: 0.19),
@@ -52,6 +104,13 @@ class RetroAanet {
   }
 
   void soitaTappioTaiAikaLoppu() {
+    if (onkoNhlTeema) {
+      // Matala jäähallin eräsummeri
+      _soitaTaajuudet([
+        (hz: 116.54, ms: 620, voimakkuus: 0.25),
+      ], summeriSoundi: true);
+      return;
+    }
     _soitaTaajuudet([
       (hz: 349.23, ms: 130, voimakkuus: 0.17),
       (hz: 329.63, ms: 130, voimakkuus: 0.17),
@@ -61,27 +120,39 @@ class RetroAanet {
   }
 
   void soitaNappi() {
-    _soitaTaajuudet([
-      (hz: 523.25, ms: 45, voimakkuus: 0.13),
-    ]);
+    if (onkoNhlTeema) {
+      // Lyhyt urku-kosketus
+      _soitaTaajuudet([
+        (hz: 523.25, ms: 55, voimakkuus: 0.16),
+      ], urkuSoundi: true);
+      return;
+    }
+    _soitaTaajuudet([(hz: 523.25, ms: 45, voimakkuus: 0.13)]);
   }
 
   void soitaVaroitusPiippaus() {
-    _soitaTaajuudet([
-      (hz: 659.25, ms: 45, voimakkuus: 0.11),
-    ]);
+    if (onkoNhlTeema) {
+      // Erotuomarin lyhyt pillinvihellys
+      _soitaTaajuudet([
+        (hz: 2650.0, ms: 65, voimakkuus: 0.12),
+      ]);
+      return;
+    }
+    _soitaTaajuudet([(hz: 659.25, ms: 45, voimakkuus: 0.11)]);
   }
 
   Uint8List _luoWav(
-    List<({double hz, int ms, double voimakkuus})> nuotit,
-  ) {
+    List<({double hz, int ms, double voimakkuus})> nuotit, {
+    bool urkuSoundi = false,
+    bool summeriSoundi = false,
+  }) {
     const int sampleRate = 22050;
     final List<int> naytteet = [];
 
     for (final nuotti in nuotit) {
       final int maara = (sampleRate * nuotti.ms / 1000).round();
-      final int nousuMaara = min(180, (maara * 0.18).round());
-      final int laskuMaara = min(400, (maara * 0.45).round());
+      final int nousuMaara = min(180, (maara * 0.14).round());
+      final int laskuMaara = min(450, (maara * 0.35).round());
 
       for (int i = 0; i < maara; i++) {
         final double t = i / sampleRate;
@@ -94,10 +165,29 @@ class RetroAanet {
 
         double aalto = 0.0;
         if (nuotti.hz > 0) {
-          final double vaihe = (nuotti.hz * t) % 1.0;
-          final double kolmio = 4.0 * (vaihe - 0.5).abs() - 1.0;
-          final double sini = sin(2 * pi * nuotti.hz * t);
-          aalto = (kolmio * 0.45) + (sini * 0.55);
+          if (urkuSoundi) {
+            // Hammond B3 / jäähalliurku: perustaajuus + yläsävelet + Leslie-vibrato
+            final double vibrato = 1.0 + 0.004 * sin(2 * pi * 6.2 * t);
+            final double f = nuotti.hz * vibrato;
+            final double h1 = sin(2 * pi * f * t) * 0.50;
+            final double h2 = sin(2 * pi * f * 2.0 * t) * 0.28;
+            final double h3 = sin(2 * pi * f * 3.0 * t) * 0.14;
+            final double h4 = sin(2 * pi * f * 4.0 * t) * 0.08;
+            aalto = h1 + h2 + h3 + h4;
+          } else if (summeriSoundi) {
+            // Jyhkeä jäähallisummeri / mailanisku (kantti- ja sahalaita-sekoitus)
+            final double vaihe = (nuotti.hz * t) % 1.0;
+            final double saha = 2.0 * vaihe - 1.0;
+            final double kantti = vaihe < 0.5 ? 1.0 : -1.0;
+            final double sivu = sin(2 * pi * (nuotti.hz * 1.49) * t);
+            aalto = (saha * 0.45) + (kantti * 0.35) + (sivu * 0.20);
+          } else {
+            // Alkuperäinen pehmeä retro-ääni
+            final double vaihe = (nuotti.hz * t) % 1.0;
+            final double kolmio = 4.0 * (vaihe - 0.5).abs() - 1.0;
+            final double sini = sin(2 * pi * nuotti.hz * t);
+            aalto = (kolmio * 0.45) + (sini * 0.55);
+          }
         }
 
         final int arvo = (aalto * nuotti.voimakkuus * verhokyra * 32767)

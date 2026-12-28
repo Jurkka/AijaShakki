@@ -1,5 +1,7 @@
 import 'dart:math';
+
 import 'package:flutter/material.dart';
+
 import 'suurennuslasi.dart';
 
 class PelilautaWidget extends StatefulWidget {
@@ -54,14 +56,15 @@ class PelilautaWidgetState extends State<PelilautaWidget>
   void initState() {
     super.initState();
     _zoomController.addListener(_paivitaZoomTila);
-    _zoomAnimaatio = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 260),
-    )..addListener(() {
-        if (_matriisiAnimaatio != null) {
-          _zoomController.value = _matriisiAnimaatio!.value;
-        }
-      });
+    _zoomAnimaatio =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 260),
+        )..addListener(() {
+          if (_matriisiAnimaatio != null) {
+            _zoomController.value = _matriisiAnimaatio!.value;
+          }
+        });
   }
 
   @override
@@ -90,12 +93,10 @@ class PelilautaWidgetState extends State<PelilautaWidget>
 
   void _animoiMatriisiin(Matrix4 tavoite) {
     _zoomAnimaatio.stop();
-    _matriisiAnimaatio = Matrix4Tween(
-      begin: _zoomController.value,
-      end: tavoite,
-    ).animate(
-      CurvedAnimation(parent: _zoomAnimaatio, curve: Curves.easeOutCubic),
-    );
+    _matriisiAnimaatio =
+        Matrix4Tween(begin: _zoomController.value, end: tavoite).animate(
+          CurvedAnimation(parent: _zoomAnimaatio, curve: Curves.easeOutCubic),
+        );
     _zoomAnimaatio.forward(from: 0);
   }
 
@@ -177,9 +178,12 @@ class PelilautaWidgetState extends State<PelilautaWidget>
       }
     }
 
-    final double keskiRivi = maxR >= 0 ? (minR + maxR) / 2.0 : (_koko - 1) / 2.0;
-    final double keskiSarake =
-        maxS >= 0 ? (minS + maxS) / 2.0 : (_koko - 1) / 2.0;
+    final double keskiRivi = maxR >= 0
+        ? (minR + maxR) / 2.0
+        : (_koko - 1) / 2.0;
+    final double keskiSarake = maxS >= 0
+        ? (minS + maxS) / 2.0
+        : (_koko - 1) / 2.0;
 
     final double sisusKoko = _viimeisinLautaKoko - 12.0;
     final double ruutuKoko = sisusKoko / _koko;
@@ -312,8 +316,10 @@ class PelilautaWidgetState extends State<PelilautaWidget>
                 },
                 child: Container(
                   margin: const EdgeInsets.only(left: 6),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: widget.automaattiZoomPaalla
                         ? Colors.indigo
@@ -333,175 +339,179 @@ class PelilautaWidgetState extends State<PelilautaWidget>
                 ),
               ),
             ),
-          IconButton(icon: const Icon(Icons.zoom_out, size: 20),
-tooltip: 'Loitonna',
-onPressed: _nykyinenZoom > 1.02 ? () => _muutaZoomia(-0.4) : null,
-),
-GestureDetector(
-onTap: _nykyinenZoom > 1.02
-? () {
-widget.onZoomNappiPainettu();
-nollaaNakyma();
-}
-: null,
-child: Padding(
-padding: const EdgeInsets.symmetric(horizontal: 4.0),
-child: Text(
-'${(_nykyinenZoom * 100).round()}%',
-style: const TextStyle(
-fontWeight: FontWeight.bold,
-fontSize: 13,
-color: Colors.indigo,
-),
-),
-),
-),
-IconButton(
-icon: const Icon(Icons.zoom_in, size: 20),
-tooltip: 'Lähennä',
-onPressed: 2.48 > _nykyinenZoom ? () => _muutaZoomia(0.4) : null,
-),
-],
-),
-);
-}
-Widget _rakennaRuutu(int rivi, int sarake) {
-final arvo = widget.lauta[rivi][sarake];
-final piste = Point(rivi, sarake);
-final onVoitto = widget.voittorivi.contains(piste);
-final onViimeisin = widget.viimeisinSiirto == piste;
-final onUhka = widget.uhkaRivi.contains(piste);
-final onEsikatselu = _esikatseluRuutu == piste && arvo == '';
-final Color taustaVari = onVoitto
-? Colors.green.shade200
-: onUhka
-? (widget.onkoVakavaUhka
-? Colors.red.shade100
-: Colors.orange.shade100)
-: onEsikatselu
-? Colors.indigo.shade100
-: onViimeisin
-? Colors.amber.shade100
-: const Color(0xFFEEF1F6);
-final Border? reunus = onVoitto
-? Border.all(color: Colors.green.shade700, width: 1.5)
-: onUhka
-? Border.all(
-color: widget.onkoVakavaUhka
-? Colors.red.shade700
-: Colors.orange.shade700,
-width: 1.5,
-)
-: onEsikatselu
-? Border.all(color: Colors.indigo, width: 1.4)
-: null;
-return Container(
-decoration: BoxDecoration(
-color: taustaVari,
-borderRadius: BorderRadius.circular(4),
-border: reunus,
-),
-alignment: Alignment.center,
-child: FittedBox(
-fit: BoxFit.contain,
-child: Padding(
-padding: const EdgeInsets.all(2.0),
-child: Text(
-arvo.isNotEmpty ? arvo : (onEsikatselu ? 'X' : ''),
-style: TextStyle(
-fontWeight: FontWeight.w900,
-color: arvo == 'X'
-? Colors.indigo
-: arvo == 'O'
-? Colors.pink.shade600
-: Colors.indigo.withValues(alpha: 0.45),
-),
-),
-),
-),
-);
-}
-@override
-Widget build(BuildContext context) {
-final bool suurennuslasiAktiivinen = !_monikosketusKaynnissa &&
-_sormiPaikkaLaudalla != null &&
-_esikatseluRuutu != null &&
-!widget.estetty;
-return SizedBox(
-width: double.infinity,
-child: AspectRatio(
-aspectRatio: 1,
-child: LayoutBuilder(
-builder: (context, constraints) {
-final lautaKoko = constraints.maxWidth;
-_viimeisinLautaKoko = lautaKoko;
-return Stack(
-clipBehavior: Clip.none,
-children: [
-Container(
-padding: const EdgeInsets.all(6),
-decoration: BoxDecoration(
-color: Colors.white,
-borderRadius: BorderRadius.circular(16),
-boxShadow: [
-BoxShadow(
-color: Colors.black.withValues(alpha: 0.08),
-blurRadius: 16,
-offset: const Offset(0, 6),
-),
-],
-),
-child: Listener(
-onPointerDown: (e) => _kasittelePointerDown(e, lautaKoko),
-onPointerMove: (e) => _kasittelePointerMove(e, lautaKoko),
-onPointerUp: _kasittelePointerUp,
-onPointerCancel: _kasittelePointerCancel,
-child: InteractiveViewer(
-transformationController: _zoomController,
-minScale: 1.0,
-maxScale: 2.5,
-panEnabled: _nykyinenZoom > 1.02,
-scaleEnabled: true,
-child: Container(
-decoration: BoxDecoration(
-color: Colors.indigo.shade100.withValues(alpha: 0.45),
-borderRadius: BorderRadius.circular(8),
-border: Border.all(
-color: Colors.indigo.shade400,
-width: 3.0,
-),
-),
-padding: const EdgeInsets.all(2.0),
-child: GridView.builder(
-physics: const NeverScrollableScrollPhysics(),
-gridDelegate:
-SliverGridDelegateWithFixedCrossAxisCount(
-crossAxisCount: _koko,
-crossAxisSpacing: 2,
-mainAxisSpacing: 2,
-),
-itemCount: _koko * _koko,
-itemBuilder: (context, indeksi) {
-return _rakennaRuutu(
-indeksi ~/ _koko, indeksi % _koko);
-},
-),
-),
-),
-),
-),
-if (suurennuslasiAktiivinen)
-SuurennuslasiWidget(
-lauta: widget.lauta,
-keskus: _esikatseluRuutu!,
-sormi: _sormiPaikkaLaudalla!,
-lautaKoko: lautaKoko,
-),
-],
-);
-},
-),
-),
-);
-}
+          IconButton(
+            icon: const Icon(Icons.zoom_out, size: 20),
+            tooltip: 'Loitonna',
+            onPressed: _nykyinenZoom > 1.02 ? () => _muutaZoomia(-0.4) : null,
+          ),
+          GestureDetector(
+            onTap: _nykyinenZoom > 1.02
+                ? () {
+                    widget.onZoomNappiPainettu();
+                    nollaaNakyma();
+                  }
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4.0),
+              child: Text(
+                '${(_nykyinenZoom * 100).round()}%',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                  color: Colors.indigo,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.zoom_in, size: 20),
+            tooltip: 'Lähennä',
+            onPressed: 2.48 > _nykyinenZoom ? () => _muutaZoomia(0.4) : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _rakennaRuutu(int rivi, int sarake) {
+    final arvo = widget.lauta[rivi][sarake];
+    final piste = Point(rivi, sarake);
+    final onVoitto = widget.voittorivi.contains(piste);
+    final onViimeisin = widget.viimeisinSiirto == piste;
+    final onUhka = widget.uhkaRivi.contains(piste);
+    final onEsikatselu = _esikatseluRuutu == piste && arvo == '';
+    final Color taustaVari = onVoitto
+        ? Colors.green.shade200
+        : onUhka
+        ? (widget.onkoVakavaUhka ? Colors.red.shade100 : Colors.orange.shade100)
+        : onEsikatselu
+        ? Colors.indigo.shade100
+        : onViimeisin
+        ? Colors.amber.shade100
+        : const Color(0xFFEEF1F6);
+    final Border? reunus = onVoitto
+        ? Border.all(color: Colors.green.shade700, width: 1.5)
+        : onUhka
+        ? Border.all(
+            color: widget.onkoVakavaUhka
+                ? Colors.red.shade700
+                : Colors.orange.shade700,
+            width: 1.5,
+          )
+        : onEsikatselu
+        ? Border.all(color: Colors.indigo, width: 1.4)
+        : null;
+    return Container(
+      decoration: BoxDecoration(
+        color: taustaVari,
+        borderRadius: BorderRadius.circular(4),
+        border: reunus,
+      ),
+      alignment: Alignment.center,
+      child: FittedBox(
+        fit: BoxFit.contain,
+        child: Padding(
+          padding: const EdgeInsets.all(2.0),
+          child: Text(
+            arvo.isNotEmpty ? arvo : (onEsikatselu ? 'X' : ''),
+            style: TextStyle(
+              fontWeight: FontWeight.w900,
+              color: arvo == 'X'
+                  ? Colors.indigo
+                  : arvo == 'O'
+                  ? Colors.pink.shade600
+                  : Colors.indigo.withValues(alpha: 0.45),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool suurennuslasiAktiivinen =
+        !_monikosketusKaynnissa &&
+        _sormiPaikkaLaudalla != null &&
+        _esikatseluRuutu != null &&
+        !widget.estetty;
+    return SizedBox(
+      width: double.infinity,
+      child: AspectRatio(
+        aspectRatio: 1,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final lautaKoko = constraints.maxWidth;
+            _viimeisinLautaKoko = lautaKoko;
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.08),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Listener(
+                    onPointerDown: (e) => _kasittelePointerDown(e, lautaKoko),
+                    onPointerMove: (e) => _kasittelePointerMove(e, lautaKoko),
+                    onPointerUp: _kasittelePointerUp,
+                    onPointerCancel: _kasittelePointerCancel,
+                    child: InteractiveViewer(
+                      transformationController: _zoomController,
+                      minScale: 1.0,
+                      maxScale: 2.5,
+                      panEnabled: _nykyinenZoom > 1.02,
+                      scaleEnabled: true,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.indigo.shade100.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: Colors.indigo.shade400,
+                            width: 3.0,
+                          ),
+                        ),
+                        padding: const EdgeInsets.all(2.0),
+                        child: GridView.builder(
+                          physics: const NeverScrollableScrollPhysics(),
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: _koko,
+                                crossAxisSpacing: 2,
+                                mainAxisSpacing: 2,
+                              ),
+                          itemCount: _koko * _koko,
+                          itemBuilder: (context, indeksi) {
+                            return _rakennaRuutu(
+                              indeksi ~/ _koko,
+                              indeksi % _koko,
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (suurennuslasiAktiivinen)
+                  SuurennuslasiWidget(
+                    lauta: widget.lauta,
+                    keskus: _esikatseluRuutu!,
+                    sormi: _sormiPaikkaLaudalla!,
+                    lautaKoko: lautaKoko,
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 }

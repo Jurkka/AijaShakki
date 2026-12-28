@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'aija_tekoaly.dart';
 import 'kehittaja_dialogi.dart';
 import 'pelilauta_widget.dart';
 import 'retro_aanet.dart';
 import 'seta_tekoaly.dart';
 import 'pelaaja_analyysi.dart';
+import 'valikko_tausta.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -65,6 +68,7 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
   // Salaisen kehittäjävalikon laskuri (5 napautusta otsikkoon 3 sekunnin sisällä)
   int _salainenNapautusLaskuri = 0;
   DateTime? _viimeisinOtsikkoNapautus;
+  bool _kehittajaNappiNakyvissa = false;
 
   late List<List<String>> _lauta;
   List<Point<int>> _voittorivi = [];
@@ -92,13 +96,13 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
   final SeTaTekoaly _seTaTekoaly = SeTaTekoaly();
   SeTaMuisti _seTaMuisti = SeTaMuisti();
   final OtteluTilastoKeraaja _tilastoKeraaja = OtteluTilastoKeraaja();
-
+  bool _seTaOdottaaKaynnistysta = false;
+  Map<String, double> _edellisetPainot = {};
 
   bool get _onkoSeTaTila => _valittuAikaMin == -1;
   bool get _onkoSuurmestari => _valittuAikaMin == -2;
   bool get _onkoHarjoittelu => _valittuAikaMin == 0;
   bool get _onkoTaso2Tai3 => _valittuAikaMin == 5 || _valittuAikaMin == 3;
-
 
   final GlobalKey<PelilautaWidgetState> _lautaKey = GlobalKey();
 
@@ -119,23 +123,26 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
     'Melkein pääsit yllättämään! Hienosti pelattu.',
     'Vau, kova paine päällä! Pakko oli tukkia tuo väli.',
   ];
-void _naytaKehitysAnalyysiJosTappio() {
-  if (!_onkoTaso2Tai3) return;
-  final pisteet =
-      '${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}';
-  final taso = _valittuAikaMin == 5 ? 'Haastaja (Taso 2)' : 'Mestari (Taso 3)';
-  final raportti = _tilastoKeraaja.muodostaKehitysRaportti(
-    tasoNimi: taso,
-    lopputulosPisteet: pisteet,
-  );
-  Future.delayed(const Duration(milliseconds: 500), () {
-    if (!mounted) return;
-    showDialog(
-      context: context,
-      builder: (_) => KehittamiskohdeDialogi(raportti: raportti),
+  void _naytaKehitysAnalyysiJosTappio() {
+    if (!_onkoTaso2Tai3) return;
+    final pisteet =
+        '${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}';
+    final taso = _valittuAikaMin == 5
+        ? 'Haastaja (Taso 2)'
+        : 'Mestari (Taso 3)';
+    final raportti = _tilastoKeraaja.muodostaKehitysRaportti(
+      tasoNimi: taso,
+      lopputulosPisteet: pisteet,
     );
-  });
-}
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (_) => KehittamiskohdeDialogi(raportti: raportti),
+      );
+    });
+  }
+
   void _naytaSuurmestariAnalyysiJosVoitto() {
     if (!_onkoSuurmestari) return;
     final pisteet =
@@ -235,7 +242,21 @@ void _naytaKehitysAnalyysiJosTappio() {
     if (_salainenNapautusLaskuri >= 5) {
       _salainenNapautusLaskuri = 0;
       _aanet.soitaNappi();
-      _avaaKehittajaValikko();
+      _tallennaAvattuTaso(3);
+      setState(() {
+        _avattuTaso = 3;
+        _kehittajaNappiNakyvissa = true;
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Salainen koodi: kaikki tasot ja Kehittäjävalikko avattu!',
+            ),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
     }
   }
 
@@ -273,6 +294,15 @@ void _naytaKehitysAnalyysiJosTappio() {
 
   void _aloitaOtteluAjalla(int minuutit) {
     _aanet.soitaNappi();
+    if (minuutit == 0) {
+      _nollaaPelaajanEdistyminen();
+      setState(() {
+        _kehittajaNappiNakyvissa = false;
+        _valittuAikaMin = minuutit;
+        _alustaEra(nollaaOttelu: true);
+      });
+      return;
+    }
     setState(() {
       _valittuAikaMin = minuutit;
       _alustaEra(nollaaOttelu: true);
@@ -282,7 +312,18 @@ void _naytaKehitysAnalyysiJosTappio() {
   void _palaaValikkoon() {
     _aanet.soitaNappi();
     _ajastin?.cancel();
-    setState(() => _valittuAikaMin = null);
+    final bool palaaKehittajaan = _onkoSeTaTila;
+    setState(() {
+      _valittuAikaMin = null;
+      if (palaaKehittajaan) {
+        _kehittajaNappiNakyvissa = true;
+      }
+    });
+    if (palaaKehittajaan) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _avaaKehittajaValikko();
+      });
+    }
   }
 
   void _kaynnistaEranAjastin() {
@@ -331,10 +372,9 @@ void _naytaKehitysAnalyysiJosTappio() {
         _seTaTekoaly.opiErasta(_seTaMuisti, tulos: 1);
         _tallennaSeTaMuisti();
       }
-            if (_onkoSuurmestari || _onkoTaso2Tai3) {
+      if (_onkoSuurmestari || _onkoTaso2Tai3) {
         _tilastoKeraaja.kirjaaEranTulos(pelaajaVoitti: false);
       }
-
 
       final vastustajaNimi = _onkoSuurmestari ? 'Se-TÄ' : 'Äijä';
 
@@ -384,1007 +424,1332 @@ void _naytaKehitysAnalyysiJosTappio() {
     _voittorivi = [];
     _uhkaRivi = [];
     _onkoVakavaUhka = false;
-_viimeisinSiirto = null;
-_kierrosLoppu = false;
-_lautaKey.currentState?.nollaaNakyma();
-_kaynnistaEranAjastin();
-if (_onkoSeTaTila) {
-_seTaTekoaly.aloitaEra();
-_tietokoneMiettii = true;
-_tilaTeksti = 'Äijä (X) vs. Se-TÄ (O)';
-Future.delayed(const Duration(milliseconds: 600), () {
-if (!mounted || _kierrosLoppu || _otteluLoppu) return;
-_aijaVsSeTaVuoro(onAijanVuoro: _pelaajaAloittaa);
-});
-return;
-}
-if (_onkoSuurmestari || _onkoTaso2Tai3) {
-  if (_onkoSuurmestari) _seTaTekoaly.aloitaEra();
-  _tilastoKeraaja.aloitaEra(pelaajaAloittaa: _pelaajaAloittaa);
-}
+    _viimeisinSiirto = null;
+    _kierrosLoppu = false;
+    _lautaKey.currentState?.nollaaNakyma();
+    _kaynnistaEranAjastin();
+    if (_onkoSeTaTila) {
+      _seTaTekoaly.aloitaEra();
+      if (nollaaOttelu) {
+        _seTaOdottaaKaynnistysta = true;
+        _tietokoneMiettii = false;
+        _tilaTeksti = 'Äijä (X) vs. Se-TÄ (O) • Valmiina näytökseen';
+        return;
+      }
+      _edellisetPainot = Map<String, double>.from(_seTaMuisti.painot);
 
-if (_pelaajaAloittaa) {
-_tietokoneMiettii = false;
-_tilaTeksti = 'Sinun vuorosi (X)';
-_aijanKommentti = _onkoHarjoittelu ? _valitse(_alkuKommentit) : null;
-} else {
-_tietokoneMiettii = true;
-_tilaTeksti =
-_onkoSuurmestari ? 'Se-TÄ aloittaa (O)...' : 'Äijä aloittaa (O)...';
-_aijanKommentti = null;
-Future.delayed(const Duration(milliseconds: 650), () {
-if (!mounted || _kierrosLoppu || _otteluLoppu) return;
-_aijanSiirto();
-});
-}
-}
-void _aijaVsSeTaVuoro({required bool onAijanVuoro}) {
-if (!mounted || _kierrosLoppu || _otteluLoppu || !_onkoSeTaTila) return;
-final Point<int> siirto;
-final String merkki;
-if (onAijanVuoro) {
-final (paras, _) = _tekoaly.laskeParasSiirto(
-_lauta,
-_seTaMuisti.nykyinenTaso,
-omaMerkki: 'X',
-);
-siirto = paras;
-merkki = 'X';
-} else {
-siirto = _seTaTekoaly.valitseSiirto(_lauta, _seTaMuisti, omaMerkki: 'O');
-merkki = 'O';
-}
-setState(() {
-_lauta[siirto.x][siirto.y] = merkki;
-if (onAijanVuoro) {
-_seTaTekoaly.tarkkaileVastustajanSiirtoa(_lauta, siirto);
-}
-_viimeisinSiirto = siirto;
-if (!_tarkistaVoitto(siirto.x, siirto.y, merkki)) {
-if (onAijanVuoro) {
-_aanet.soitaPelaajaSiirto();
-} else {
-_aanet.soitaAijaSiirto();
-}
-final aijanUhka = _tekoaly.tarkistaAijanUhat(_lauta, merkki: 'X');
-final seTanUhka = _tekoaly.tarkistaAijanUhat(_lauta, merkki: 'O');
-if (seTanUhka.vakava) {
-_uhkaRivi = seTanUhka.ruudut;
-_onkoVakavaUhka = true;
-_tilaTeksti = 'Se-TÄ uhkaa voitolla! • Äijä (X) miettii...';
-} else if (aijanUhka.vakava) {
-_uhkaRivi = aijanUhka.ruudut;
-_onkoVakavaUhka = true;
-_tilaTeksti = 'Äijä uhkaa voitolla! • Se-TÄ (O) miettii...';
-} else if (seTanUhka.ruudut.isNotEmpty) {
-_uhkaRivi = seTanUhka.ruudut;
-_onkoVakavaUhka = false;
-_tilaTeksti = 'Se-TÄ rakentaa riviä • Äijä (X) miettii...';
-} else if (aijanUhka.ruudut.isNotEmpty) {
-_uhkaRivi = aijanUhka.ruudut;
-_onkoVakavaUhka = false;
-_tilaTeksti = 'Äijä rakentaa riviä • Se-TÄ (O) miettii...';
-} else {
-_uhkaRivi = [];
-_onkoVakavaUhka = false;
-_tilaTeksti = onAijanVuoro
-? 'Se-TÄ (O) miettii...'
-: 'Äijä (X) miettii...';
-}
-}
-});
-if (!_kierrosLoppu && !_otteluLoppu) {
-Future.delayed(const Duration(milliseconds: 750), () {
-_aijaVsSeTaVuoro(onAijanVuoro: !onAijanVuoro);
-});
-}
-}
-void _opetaSeTaTaustalla(int erienMaara) {
-_aanet.soitaNappi();
-_ajastin?.cancel();
-bool aijaAloittaa = true;
-for (int era = 0; era < erienMaara; era++) {
-final simLauta = List.generate(koko, (_) => List.filled(koko, ''));
-_seTaTekoaly.aloitaEra();
-bool vuoroAija = aijaAloittaa;
-int tulos = 0;
-final int aijanTaso = _seTaMuisti.nykyinenTaso;
-for (int siirtoNro = 0; siirtoNro < koko * koko; siirtoNro++) {
-final Point<int> p;
-final String merkki;
-if (vuoroAija) {
-final (paras, _) =
-_tekoaly.laskeParasSiirto(simLauta, aijanTaso, omaMerkki: 'X');
-p = paras;
-merkki = 'X';
-} else {
-p = _seTaTekoaly.valitseSiirto(
-simLauta,
-_seTaMuisti,
-omaMerkki: 'O',
-);
-merkki = 'O';
-}
-simLauta[p.x][p.y] = merkki;
-if (vuoroAija) {
-_seTaTekoaly.tarkkaileVastustajanSiirtoa(simLauta, p);
-}
-if (_tekoaly.etsiVoittorivi(simLauta, p.x, p.y, merkki).isNotEmpty) {
-tulos = (merkki == 'O') ? 1 : -1;
-break;
-}
-vuoroAija = !vuoroAija;
-}
-_seTaTekoaly.opiErasta(_seTaMuisti, tulos: tulos);
-aijaAloittaa = !aijaAloittaa;
-}
-_tallennaSeTaMuisti();
-setState(() {
-_lauta = List.generate(koko, (_) => List.filled(koko, ''));
-_voittorivi = [];
-_uhkaRivi = [];
-_viimeisinSiirto = null;
-_kierrosLoppu = true;
-_otteluLoppu = false;
-_tietokoneMiettii = false;
-_tilaTeksti =
-'Opetettu $erienMaara erää (yht. ${_seTaMuisti.pelatutErat}) • ${_seTaMuisti.tasoNimi} (Tappio: ${_seTaMuisti.tappioProsentti.toStringAsFixed(0)} %)';
-});
-}
-void _pelaajanSiirto(int rivi, int sarake) {
-if (_lauta[rivi][sarake] != '' ||
-_kierrosLoppu ||
-_otteluLoppu ||
-_tietokoneMiettii) {
-return;
-}
-setState(() {
-_lauta[rivi][sarake] = 'X';
-if (_onkoSuurmestari || _onkoTaso2Tai3) {
-  _tilastoKeraaja.kirjaaPelaajanSiirto(_lauta, rivi, sarake);
-}
+      _seTaOdottaaKaynnistysta = false;
+      _tietokoneMiettii = true;
+      _tilaTeksti = 'Äijä (X) vs. Se-TÄ (O)';
+      Future.delayed(const Duration(milliseconds: 600), () {
+        if (!mounted || _kierrosLoppu || _otteluLoppu) return;
+        _aijaVsSeTaVuoro(onAijanVuoro: _pelaajaAloittaa);
+      });
+      return;
+    }
 
-if (_onkoSuurmestari) {
-_seTaTekoaly.tarkkaileVastustajanSiirtoa(
-_lauta, Point<int>(rivi, sarake));
-}
-_viimeisinSiirto = Point(rivi, sarake);
-_uhkaRivi = [];
-_onkoVakavaUhka = false;
-if (!_tarkistaVoitto(rivi, sarake, 'X')) {
-_aanet.soitaPelaajaSiirto();
-}
-});
-if (!_kierrosLoppu && !_otteluLoppu) {
-setState(() {
-_tietokoneMiettii = true;
-_tilaTeksti =
-_onkoSuurmestari ? 'Se-TÄ miettii...' : 'Äijä miettii...';
-});
-final viive = _onkoSuurmestari
-? 450
-: (_onkoHarjoittelu
-? 1100 + _satunnainen.nextInt(400)
-: (_valittuAikaMin == 5 ? 950 : 650) + _satunnainen.nextInt(350));
-Future.delayed(Duration(milliseconds: viive), () {
-if (!mounted || _kierrosLoppu || _otteluLoppu) return;
-_aijanSiirto();
-});
-}
-}
-void _aijanSiirto() {
-final Point<int> paras;
-bool olikoKovaPuolustus = false;
-if (_onkoSuurmestari) {
-paras = _seTaTekoaly.valitseSiirto(
-_lauta,
-_seTaMuisti,
-omaMerkki: 'O',
-tutkimisAste: 0.0,
-);
-} else {
-final tulos = _tekoaly.laskeParasSiirto(_lauta, _valittuAikaMin);
-paras = tulos.$1;
-olikoKovaPuolustus = tulos.$2;
-}
-setState(() {
-_lauta[paras.x][paras.y] = 'O';
-if (_onkoTaso2Tai3) {
-  _tilastoKeraaja.kirjaaVastustajanSiirto(_lauta, paras.x, paras.y);
-}
-_viimeisinSiirto = paras;
-_tietokoneMiettii = false;
-if (!_tarkistaVoitto(paras.x, paras.y, 'O')) {
-_aanet.soitaAijaSiirto();
-}
-if (!_kierrosLoppu && !_otteluLoppu) {
-if (_onkoHarjoittelu) {
-final uhka = _tekoaly.tarkistaAijanUhat(_lauta);
-_uhkaRivi = uhka.ruudut;
-_onkoVakavaUhka = uhka.vakava;
-if (uhka.viesti != null) {
-_aijanKommentti = uhka.viesti;
-} else if (olikoKovaPuolustus && _satunnainen.nextDouble() < 0.65) {
-_aijanKommentti = _valitse(_uhkaaKommentit);
-} else if (_satunnainen.nextDouble() < 0.35) {
-_aijanKommentti = _valitse(_vinkkiKommentit);
-} else {
-_aijanKommentti = null;
-}
-} else {
-_uhkaRivi = [];
-_onkoVakavaUhka = false;
-_aijanKommentti = null;
-}
-}
-});
-}
-String _tarkistaTasonAvausOtteluVoitosta() {
-if (_valittuAikaMin == 5 && _avattuTaso < 2) {
-_tallennaAvattuTaso(2);
-return ' • Uusi taso avattu: Mestari!';
-}
-if (_valittuAikaMin == 3 && _avattuTaso < 3) {
-_tallennaAvattuTaso(3);
-return ' • Uusi taso avattu: Suurmestari (Se-TÄ)!';
-}
-return '';
-}
-void _kasitteleTasapeli(String syyTeksti, {String? harjoitteluKommentti}) {
-_kierrosLoppu = true;
-_onkoVakavaUhka = false;
-_ajastin?.cancel();
-if (_onkoSeTaTila || _onkoSuurmestari) {
-_seTaTekoaly.opiErasta(_seTaMuisti, tulos: 0);
-_tallennaSeTaMuisti();
-}
+    if (_pelaajaAloittaa) {
+      _tietokoneMiettii = false;
+      _tilaTeksti = 'Sinun vuorosi (X)';
+      _aijanKommentti = _onkoHarjoittelu ? _valitse(_alkuKommentit) : null;
+    } else {
+      _tietokoneMiettii = true;
+      _tilaTeksti = _onkoSuurmestari
+          ? 'Se-TÄ aloittaa (O)...'
+          : 'Äijä aloittaa (O)...';
+      _aijanKommentti = null;
+      Future.delayed(const Duration(milliseconds: 650), () {
+        if (!mounted || _kierrosLoppu || _otteluLoppu) return;
+        _aijanSiirto();
+      });
+    }
+  }
+
+  void _kaynnistaEnsimmainenSeTaEra() {
+    _aanet.soitaNappi();
+    _edellisetPainot = Map<String, double>.from(_seTaMuisti.painot);
+    setState(() {
+      _seTaOdottaaKaynnistysta = false;
+      _tietokoneMiettii = true;
+      _tilaTeksti = 'Äijä (X) vs. Se-TÄ (O)';
+    });
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (!mounted || _kierrosLoppu || _otteluLoppu) return;
+      _aijaVsSeTaVuoro(onAijanVuoro: _pelaajaAloittaa);
+    });
+  }
+
+  void _aijaVsSeTaVuoro({required bool onAijanVuoro}) {
+    if (!mounted || _kierrosLoppu || _otteluLoppu || !_onkoSeTaTila) return;
+    final Point<int> siirto;
+    final String merkki;
+    if (onAijanVuoro) {
+      final (paras, _) = _tekoaly.laskeParasSiirto(
+        _lauta,
+        _seTaMuisti.nykyinenTaso,
+        omaMerkki: 'X',
+      );
+      siirto = paras;
+      merkki = 'X';
+    } else {
+      siirto = _seTaTekoaly.valitseSiirto(_lauta, _seTaMuisti, omaMerkki: 'O');
+      merkki = 'O';
+    }
+    setState(() {
+      _lauta[siirto.x][siirto.y] = merkki;
+      if (onAijanVuoro) {
+        _seTaTekoaly.tarkkaileVastustajanSiirtoa(_lauta, siirto);
+      }
+      _viimeisinSiirto = siirto;
+      if (!_tarkistaVoitto(siirto.x, siirto.y, merkki)) {
+        if (onAijanVuoro) {
+          _aanet.soitaPelaajaSiirto();
+        } else {
+          _aanet.soitaAijaSiirto();
+        }
+        final aijanUhka = _tekoaly.tarkistaAijanUhat(_lauta, merkki: 'X');
+        final seTanUhka = _tekoaly.tarkistaAijanUhat(_lauta, merkki: 'O');
+        if (seTanUhka.vakava) {
+          _uhkaRivi = seTanUhka.ruudut;
+          _onkoVakavaUhka = true;
+          _tilaTeksti = 'Se-TÄ uhkaa voitolla! • Äijä (X) miettii...';
+        } else if (aijanUhka.vakava) {
+          _uhkaRivi = aijanUhka.ruudut;
+          _onkoVakavaUhka = true;
+          _tilaTeksti = 'Äijä uhkaa voitolla! • Se-TÄ (O) miettii...';
+        } else if (seTanUhka.ruudut.isNotEmpty) {
+          _uhkaRivi = seTanUhka.ruudut;
+          _onkoVakavaUhka = false;
+          _tilaTeksti = 'Se-TÄ rakentaa riviä • Äijä (X) miettii...';
+        } else if (aijanUhka.ruudut.isNotEmpty) {
+          _uhkaRivi = aijanUhka.ruudut;
+          _onkoVakavaUhka = false;
+          _tilaTeksti = 'Äijä rakentaa riviä • Se-TÄ (O) miettii...';
+        } else {
+          _uhkaRivi = [];
+          _onkoVakavaUhka = false;
+          _tilaTeksti = onAijanVuoro
+              ? 'Se-TÄ (O) miettii...'
+              : 'Äijä (X) miettii...';
+        }
+      }
+    });
+    if (!_kierrosLoppu && !_otteluLoppu) {
+      Future.delayed(const Duration(milliseconds: 750), () {
+        _aijaVsSeTaVuoro(onAijanVuoro: !onAijanVuoro);
+      });
+    }
+  }
+
+  void _opetaSeTaTaustalla(int erienMaara) {
+    if (_tietokoneMiettii) return;
+    _aanet.soitaNappi();
+    _ajastin?.cancel();
+
+    setState(() {
+      _tietokoneMiettii = true;
+      _seTaOdottaaKaynnistysta = false;
+      _tilaTeksti = 'Opetetaan $erienMaara erää...';
+    });
+
+    Future.delayed(const Duration(milliseconds: 50), () {
+      if (!mounted) return;
+      bool aijaAloittaa = true;
+      _edellisetPainot = Map<String, double>.from(_seTaMuisti.painot);
+
+      for (int era = 0; era < erienMaara; era++) {
+        final simLauta = List.generate(koko, (_) => List.filled(koko, ''));
+        _seTaTekoaly.aloitaEra();
+        bool vuoroAija = aijaAloittaa;
+        int tulos = 0;
+        final int aijanTaso = _seTaMuisti.nykyinenTaso;
+
+        // Satunnainen avaus keskustan 5x5-alueelta, jotta erät ovat erilaisia
+        final int alkuR = 5 + _satunnainen.nextInt(5);
+        final int alkuS = 5 + _satunnainen.nextInt(5);
+        simLauta[alkuR][alkuS] = vuoroAija ? 'X' : 'O';
+        vuoroAija = !vuoroAija;
+
+        for (int siirtoNro = 0; siirtoNro < koko * koko; siirtoNro++) {
+          final Point<int> p;
+          final String merkki;
+          if (vuoroAija) {
+            final (paras, _) = _tekoaly.laskeParasSiirto(
+              simLauta,
+              aijanTaso,
+              omaMerkki: 'X',
+            );
+            p = paras;
+            merkki = 'X';
+          } else {
+            p = _seTaTekoaly.valitseSiirto(
+              simLauta,
+              _seTaMuisti,
+              omaMerkki: 'O',
+            );
+            merkki = 'O';
+          }
+          simLauta[p.x][p.y] = merkki;
+          if (vuoroAija) {
+            _seTaTekoaly.tarkkaileVastustajanSiirtoa(simLauta, p);
+          }
+          if (_tekoaly.etsiVoittorivi(simLauta, p.x, p.y, merkki).isNotEmpty) {
+            tulos = (merkki == 'O') ? 1 : -1;
+            break;
+          }
+          vuoroAija = !vuoroAija;
+        }
+
+        _seTaTekoaly.opiErasta(_seTaMuisti, tulos: tulos);
+        aijaAloittaa = !aijaAloittaa;
+      }
+
+      _tallennaSeTaMuisti();
+      if (!mounted) return;
+      setState(() {
+        _lauta = List.generate(koko, (_) => List.filled(koko, ''));
+        _voittorivi = [];
+        _uhkaRivi = [];
+        _viimeisinSiirto = null;
+        _kierrosLoppu = true;
+        _otteluLoppu = false;
+        _tietokoneMiettii = false;
+        _tilaTeksti =
+            'Opetettu $erienMaara erää (yht. ${_seTaMuisti.pelatutErat}) • ${_seTaMuisti.tasoNimi} (Tappio: ${_seTaMuisti.tappioProsentti.toStringAsFixed(1)} %)';
+      });
+    });
+  }
+
+  void _pelaajanSiirto(int rivi, int sarake) {
+    if (_lauta[rivi][sarake] != '' ||
+        _kierrosLoppu ||
+        _otteluLoppu ||
+        _tietokoneMiettii) {
+      return;
+    }
+    setState(() {
+      _lauta[rivi][sarake] = 'X';
+      if (_onkoSuurmestari || _onkoTaso2Tai3) {
+        _tilastoKeraaja.kirjaaPelaajanSiirto(_lauta, rivi, sarake);
+      }
+
+      if (_onkoSuurmestari) {
+        _seTaTekoaly.tarkkaileVastustajanSiirtoa(
+          _lauta,
+          Point<int>(rivi, sarake),
+        );
+      }
+      _viimeisinSiirto = Point(rivi, sarake);
+      _uhkaRivi = [];
+      _onkoVakavaUhka = false;
+      if (!_tarkistaVoitto(rivi, sarake, 'X')) {
+        _aanet.soitaPelaajaSiirto();
+      }
+    });
+    if (!_kierrosLoppu && !_otteluLoppu) {
+      setState(() {
+        _tietokoneMiettii = true;
+        _tilaTeksti = _onkoSuurmestari ? 'Se-TÄ miettii...' : 'Äijä miettii...';
+      });
+      final viive = _onkoSuurmestari
+          ? 450
+          : (_onkoHarjoittelu
+                ? 1100 + _satunnainen.nextInt(400)
+                : (_valittuAikaMin == 5 ? 950 : 650) +
+                      _satunnainen.nextInt(350));
+      Future.delayed(Duration(milliseconds: viive), () {
+        if (!mounted || _kierrosLoppu || _otteluLoppu) return;
+        _aijanSiirto();
+      });
+    }
+  }
+
+  void _aijanSiirto() {
+    final Point<int> paras;
+    bool olikoKovaPuolustus = false;
+    if (_onkoSuurmestari) {
+      paras = _seTaTekoaly.valitseSiirto(
+        _lauta,
+        _seTaMuisti,
+        omaMerkki: 'O',
+        tutkimisAste: 0.0,
+      );
+    } else {
+      final tulos = _tekoaly.laskeParasSiirto(_lauta, _valittuAikaMin);
+      paras = tulos.$1;
+      olikoKovaPuolustus = tulos.$2;
+    }
+    setState(() {
+      _lauta[paras.x][paras.y] = 'O';
+      if (_onkoTaso2Tai3) {
+        _tilastoKeraaja.kirjaaVastustajanSiirto(_lauta, paras.x, paras.y);
+      }
+      _viimeisinSiirto = paras;
+      _tietokoneMiettii = false;
+      if (!_tarkistaVoitto(paras.x, paras.y, 'O')) {
+        _aanet.soitaAijaSiirto();
+      }
+      if (!_kierrosLoppu && !_otteluLoppu) {
+        if (_onkoHarjoittelu) {
+          final uhka = _tekoaly.tarkistaAijanUhat(_lauta);
+          _uhkaRivi = uhka.ruudut;
+          _onkoVakavaUhka = uhka.vakava;
+          if (uhka.viesti != null) {
+            _aijanKommentti = uhka.viesti;
+          } else if (olikoKovaPuolustus && _satunnainen.nextDouble() < 0.65) {
+            _aijanKommentti = _valitse(_uhkaaKommentit);
+          } else if (_satunnainen.nextDouble() < 0.35) {
+            _aijanKommentti = _valitse(_vinkkiKommentit);
+          } else {
+            _aijanKommentti = null;
+          }
+        } else {
+          _uhkaRivi = [];
+          _onkoVakavaUhka = false;
+          _aijanKommentti = null;
+        }
+      }
+    });
+  }
+
+  String _tarkistaTasonAvausOtteluVoitosta() {
+    if (_valittuAikaMin == 5 && _avattuTaso < 2) {
+      _tallennaAvattuTaso(2);
+      return ' • Uusi taso avattu: Mestari!';
+    }
+    if (_valittuAikaMin == 3 && _avattuTaso < 3) {
+      _tallennaAvattuTaso(3);
+      return ' • Uusi taso avattu: Suurmestari (Se-TÄ)!';
+    }
+    return '';
+  }
+
+  void _kasitteleTasapeli(String syyTeksti, {String? harjoitteluKommentti}) {
+    _kierrosLoppu = true;
+    _onkoVakavaUhka = false;
+    _ajastin?.cancel();
+    if (_onkoSeTaTila || _onkoSuurmestari) {
+      _seTaTekoaly.opiErasta(_seTaMuisti, tulos: 0);
+      _tallennaSeTaMuisti();
+      if (_onkoSeTaTila) {
+        _tietokoneMiettii = false;
+        _aanet.soitaNappi();
+        _tilaTeksti = '$syyTeksti Näytöserä tasan – kertoimet päivitetty.';
+        return;
+      }
+    }
     if (_onkoSuurmestari || _onkoTaso2Tai3) {
       _tilastoKeraaja.kirjaaEranTulos(pelaajaVoitti: false);
     }
 
-_pelaajanPisteet += 0.5;
-_aijanPisteet += 0.5;
-final pisteetTeksti =
-'${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}';
-if (_pelaajanPisteet >= otteluVoittoRaja &&
-_aijanPisteet >= otteluVoittoRaja) {
-_otteluLoppu = true;
-_tilaTeksti = '$syyTeksti Ottelu päättyi tasan ($pisteetTeksti)!';
-_aijanKommentti = _onkoHarjoittelu
-? 'Huikea trilleri, molemmat 3 pisteessä! Otetaanko ratkaiseva uusinta?'
-: null;
-} else if (_pelaajanPisteet >= otteluVoittoRaja) {
-_naytaSuurmestariAnalyysiJosVoitto();
-_otteluLoppu = true;
-_aanet.soitaOtteluVoitto();
-final avausViesti =
-_onkoSeTaTila ? '' : _tarkistaTasonAvausOtteluVoitosta();
-_tilaTeksti = _onkoSeTaTila
-? '$syyTeksti +0,5 p – Äijä voitti koko ottelun ($pisteetTeksti)!'
-: '$syyTeksti +0,5 p – Voitit koko ottelun ($pisteetTeksti)!$avausViesti';
-_aijanKommentti = _onkoHarjoittelu
-? 'Onneksi olkoon mestari! Tasapelipiste riitti koko ottelun voittoon!'
-: null;
-} else if (_aijanPisteet >= otteluVoittoRaja) {
-_otteluLoppu = true;
-_naytaKehitysAnalyysiJosTappio();
-final voittaja = (_onkoSeTaTila || _onkoSuurmestari) ? 'Se-TÄ' : 'Äijä';
-_tilaTeksti =
-'$syyTeksti +0,5 p – $voittaja voitti koko ottelun ($pisteetTeksti)!';
-_aijanKommentti = _onkoHarjoittelu
-? 'Tiukka loppu! Puolikas piste riitti minulle otteluvoittoon. Revanssi?'
-: null;
-} else {
-_tilaTeksti = '$syyTeksti Molemmille 0,5 p ($pisteetTeksti).';
-_aijanKommentti = _onkoHarjoittelu ? harjoitteluKommentti : null;
-}
-}
-List<List<Point<int>>> _etsiNeljanSuorat(String merkki) {
-final List<List<Point<int>>> suorat = [];
-final int koko = _lauta.length;
-const suunnat = <Point<int>>[
-Point(0, 1),
-Point(1, 0),
-Point(1, 1),
-Point(1, -1),
-];
-for (int r = 0; r < koko; r++) {
-for (int s = 0; s < koko; s++) {
-if (_lauta[r][s] != merkki) continue;
-for (final suunta in suunnat) {
-final int dr = suunta.x;
-final int ds = suunta.y;
-final int edellinenR = r - dr;
-final int edellinenS = s - ds;
-if (edellinenR >= 0 &&
-edellinenR < koko &&
-edellinenS >= 0 &&
-edellinenS < koko &&
-_lauta[edellinenR][edellinenS] == merkki) {
-continue;
-}
-final List<Point<int>> rivi = [];
-int nr = r;
-int ns = s;
-while (nr >= 0 &&
-nr < koko &&
-ns >= 0 &&
-ns < koko &&
-_lauta[nr][ns] == merkki) {
-rivi.add(Point(nr, ns));
-nr += dr;
-ns += ds;
-}
-if (rivi.length >= 4) {
-suorat.add(rivi);
-}
-}
-}
-}
-return suorat;
-}
-void _kasitteleEraVoitto(
-String voittajaMerkki, {
-String? customEraTeksti,
-String? customOtteluTeksti,
-String? customHarjoitteluKommentti,
-}) {
-_kierrosLoppu = true;
-_onkoVakavaUhka = false;
-_ajastin?.cancel();
-if (_onkoSeTaTila || _onkoSuurmestari) {
-_seTaTekoaly.opiErasta(_seTaMuisti,
-tulos: voittajaMerkki == 'O' ? 1 : -1);
-_tallennaSeTaMuisti();
-}
+    _pelaajanPisteet += 0.5;
+    _aijanPisteet += 0.5;
+    final pisteetTeksti =
+        '${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}';
+    if (_pelaajanPisteet >= otteluVoittoRaja &&
+        _aijanPisteet >= otteluVoittoRaja) {
+      _otteluLoppu = true;
+      _tilaTeksti = '$syyTeksti Ottelu päättyi tasan ($pisteetTeksti)!';
+      _aijanKommentti = _onkoHarjoittelu
+          ? 'Huikea trilleri, molemmat 3 pisteessä! Otetaanko ratkaiseva uusinta?'
+          : null;
+    } else if (_pelaajanPisteet >= otteluVoittoRaja) {
+      _naytaSuurmestariAnalyysiJosVoitto();
+      _otteluLoppu = true;
+      _aanet.soitaOtteluVoitto();
+      final avausViesti = _onkoSeTaTila
+          ? ''
+          : _tarkistaTasonAvausOtteluVoitosta();
+      _tilaTeksti = _onkoSeTaTila
+          ? '$syyTeksti +0,5 p – Äijä voitti koko ottelun ($pisteetTeksti)!'
+          : '$syyTeksti +0,5 p – Voitit koko ottelun ($pisteetTeksti)!$avausViesti';
+      _aijanKommentti = _onkoHarjoittelu
+          ? 'Onneksi olkoon mestari! Tasapelipiste riitti koko ottelun voittoon!'
+          : null;
+    } else if (_aijanPisteet >= otteluVoittoRaja) {
+      _otteluLoppu = true;
+      _naytaKehitysAnalyysiJosTappio();
+      final voittaja = (_onkoSeTaTila || _onkoSuurmestari) ? 'Se-TÄ' : 'Äijä';
+      _tilaTeksti =
+          '$syyTeksti +0,5 p – $voittaja voitti koko ottelun ($pisteetTeksti)!';
+      _aijanKommentti = _onkoHarjoittelu
+          ? 'Tiukka loppu! Puolikas piste riitti minulle otteluvoittoon. Revanssi?'
+          : null;
+    } else {
+      _tilaTeksti = '$syyTeksti Molemmille 0,5 p ($pisteetTeksti).';
+      _aijanKommentti = _onkoHarjoittelu ? harjoitteluKommentti : null;
+    }
+  }
+
+  List<List<Point<int>>> _etsiNeljanSuorat(String merkki) {
+    final List<List<Point<int>>> suorat = [];
+    final int koko = _lauta.length;
+    const suunnat = <Point<int>>[
+      Point(0, 1),
+      Point(1, 0),
+      Point(1, 1),
+      Point(1, -1),
+    ];
+    for (int r = 0; r < koko; r++) {
+      for (int s = 0; s < koko; s++) {
+        if (_lauta[r][s] != merkki) continue;
+        for (final suunta in suunnat) {
+          final int dr = suunta.x;
+          final int ds = suunta.y;
+          final int edellinenR = r - dr;
+          final int edellinenS = s - ds;
+          if (edellinenR >= 0 &&
+              edellinenR < koko &&
+              edellinenS >= 0 &&
+              edellinenS < koko &&
+              _lauta[edellinenR][edellinenS] == merkki) {
+            continue;
+          }
+          final List<Point<int>> rivi = [];
+          int nr = r;
+          int ns = s;
+          while (nr >= 0 &&
+              nr < koko &&
+              ns >= 0 &&
+              ns < koko &&
+              _lauta[nr][ns] == merkki) {
+            rivi.add(Point(nr, ns));
+            nr += dr;
+            ns += ds;
+          }
+          if (rivi.length >= 4) {
+            suorat.add(rivi);
+          }
+        }
+      }
+    }
+    return suorat;
+  }
+
+  void _kasitteleEraVoitto(
+    String voittajaMerkki, {
+    String? customEraTeksti,
+    String? customOtteluTeksti,
+    String? customHarjoitteluKommentti,
+  }) {
+    _kierrosLoppu = true;
+    _onkoVakavaUhka = false;
+    _ajastin?.cancel();
+    if (_onkoSeTaTila || _onkoSuurmestari) {
+      _seTaTekoaly.opiErasta(
+        _seTaMuisti,
+        tulos: voittajaMerkki == 'O' ? 1 : -1,
+      );
+      _tallennaSeTaMuisti();
+      if (_onkoSeTaTila) {
+        _tietokoneMiettii = false;
+        _aanet.soitaNappi();
+        _tilaTeksti = voittajaMerkki == 'O'
+            ? 'Se-TÄ (O) voitti näytöserän ja päivitti kertoimet!'
+            : 'Äijä (X) voitti näytöserän – Se-TÄ oppi tästä!';
+        return;
+      }
+    }
     if (_onkoSuurmestari || _onkoTaso2Tai3) {
       _tilastoKeraaja.kirjaaEranTulos(pelaajaVoitti: voittajaMerkki == 'X');
     }
 
-final vastustajaNimi = _onkoSuurmestari ? 'Se-TÄ' : 'Äijä';
-if (voittajaMerkki == 'X') {
-_pelaajanPisteet += 1.0;
-final pisteet =
-'${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}';
-if (_pelaajanPisteet >= otteluVoittoRaja) {
-_naytaSuurmestariAnalyysiJosVoitto();
-_otteluLoppu = true;
-_aanet.soitaOtteluVoitto();
-final avausViesti =
-_onkoSeTaTila ? '' : _tarkistaTasonAvausOtteluVoitosta();
-_tilaTeksti = customOtteluTeksti ??
-(_onkoSeTaTila
-? 'Äijä voitti koko ottelun! ($pisteet)'
-: 'Voitit koko ottelun ($pisteet)!$avausViesti');
-_aijanKommentti = _onkoHarjoittelu
-? (customHarjoitteluKommentti ??
-'Onneksi olkoon mestari! Voitit koko ottelun tyylillä!')
-: null;
-} else {
-_aanet.soitaEraVoitto();
-_tilaTeksti = customEraTeksti ??
-(_onkoSeTaTila
-? 'Äijä vei erän! Tilanne $pisteet'
-: 'Voitit erän! Tilanne $pisteet');
-_aijanKommentti = _onkoHarjoittelu
-? (customHarjoitteluKommentti ??
-'Mahtava suoritus! Ansaittu erävoitto sinulle!')
-: null;
-}
-} else {
-_aijanPisteet += 1.0;
-final pisteet =
-'${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}';
-_aanet.soitaTappioTaiAikaLoppu();
-if (_aijanPisteet >= otteluVoittoRaja) {
-_otteluLoppu = true;
-_naytaKehitysAnalyysiJosTappio();
+    final vastustajaNimi = _onkoSuurmestari ? 'Se-TÄ' : 'Äijä';
+    if (voittajaMerkki == 'X') {
+      _pelaajanPisteet += 1.0;
+      final pisteet =
+          '${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}';
+      if (_pelaajanPisteet >= otteluVoittoRaja) {
+        _naytaSuurmestariAnalyysiJosVoitto();
+        _otteluLoppu = true;
+        _aanet.soitaOtteluVoitto();
+        final avausViesti = _onkoSeTaTila
+            ? ''
+            : _tarkistaTasonAvausOtteluVoitosta();
+        _tilaTeksti =
+            customOtteluTeksti ??
+            (_onkoSeTaTila
+                ? 'Äijä voitti koko ottelun! ($pisteet)'
+                : 'Voitit koko ottelun ($pisteet)!$avausViesti');
+        _aijanKommentti = _onkoHarjoittelu
+            ? (customHarjoitteluKommentti ??
+                  'Onneksi olkoon mestari! Voitit koko ottelun tyylillä!')
+            : null;
+      } else {
+        _aanet.soitaEraVoitto();
+        _tilaTeksti =
+            customEraTeksti ??
+            (_onkoSeTaTila
+                ? 'Äijä vei erän! Tilanne $pisteet'
+                : 'Voitit erän! Tilanne $pisteet');
+        _aijanKommentti = _onkoHarjoittelu
+            ? (customHarjoitteluKommentti ??
+                  'Mahtava suoritus! Ansaittu erävoitto sinulle!')
+            : null;
+      }
+    } else {
+      _aijanPisteet += 1.0;
+      final pisteet =
+          '${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}';
+      _aanet.soitaTappioTaiAikaLoppu();
+      if (_aijanPisteet >= otteluVoittoRaja) {
+        _otteluLoppu = true;
+        _naytaKehitysAnalyysiJosTappio();
 
-_tilaTeksti = customOtteluTeksti ??
-(_onkoSeTaTila
-? 'Se-TÄ voitti koko ottelun! ($pisteet)'
-: '$vastustajaNimi voitti koko ottelun! ($pisteet)');
-_aijanKommentti = _onkoHarjoittelu
-? (customHarjoitteluKommentti ??
-'Kiitos mahtavasta ottelusta! Otetaanko revanssi?')
-: null;
-} else {
-_tilaTeksti = customEraTeksti ??
-(_onkoSeTaTila
-? 'Se-TÄ vei erän! Tilanne $pisteet'
-: '$vastustajaNimi vei erän! Tilanne $pisteet');
-_aijanKommentti = _onkoHarjoittelu
-? (customHarjoitteluKommentti ??
-'Sainpas rivin kasaan! Hyvä vastus olit, seuraavassa erässä tasoitat!')
-: null;
-}
-}
-}
-void _ratkaiseNeljanSuorilla(String syyAlku) {
-final xSuorat = _etsiNeljanSuorat('X');
-final oSuorat = _etsiNeljanSuorat('O');
-final int xNeloset = xSuorat.length;
-final int oNeloset = oSuorat.length;
-final List<Point<int>> xRuudut = [for (final suora in xSuorat) ...suora];
-final List<Point<int>> oRuudut = [for (final suora in oSuorat) ...suora];
-final vastustajaNimi = _onkoSuurmestari ? 'Se-TÄ' : 'Äijä';
-if (xNeloset > oNeloset) {
-_voittorivi = xRuudut;
-_uhkaRivi = oRuudut;
-_onkoVakavaUhka = false;
-final pisteet =
-'${_muotoilePisteet(_pelaajanPisteet + 1.0)}–${_muotoilePisteet(_aijanPisteet)}';
-final avausViesti =
-(_pelaajanPisteet + 1.0 >= otteluVoittoRaja && !_onkoSeTaTila)
-? _tarkistaTasonAvausOtteluVoitosta()
-: '';
-_kasitteleEraVoitto(
-'X',
-customEraTeksti: _onkoSeTaTila
-? '$syyAlku Äijä vei erän 4:n suorilla ($xNeloset–$oNeloset)! Tilanne $pisteet'
-: '$syyAlku Voitit erän 4:n suorilla ($xNeloset–$oNeloset)! Tilanne $pisteet',
-customOtteluTeksti: _onkoSeTaTila
-? '$syyAlku Äijä voitti koko ottelun 4:n suorilla ($xNeloset–$oNeloset)!'
-: '$syyAlku Voitit koko ottelun 4:n suorilla ($xNeloset–$oNeloset)!$avausViesti',
-customHarjoitteluKommentti:
-'$syyAlku Veit erän 4:n suorilla $xNeloset–$oNeloset! Hienosti pelattu!',
-);
-} else if (oNeloset > xNeloset) {
-_voittorivi = oRuudut;
-_uhkaRivi = xRuudut;
-_onkoVakavaUhka = false;
-final pisteet =
-'${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet + 1.0)}';
-_kasitteleEraVoitto(
-'O',
-customEraTeksti: _onkoSeTaTila
-? '$syyAlku Se-TÄ vei erän 4:n suorilla ($oNeloset–$xNeloset)! Tilanne $pisteet'
-: '$syyAlku $vastustajaNimi vei erän 4:n suorilla ($oNeloset–$xNeloset)! Tilanne $pisteet',
-customOtteluTeksti: _onkoSeTaTila
-? '$syyAlku Se-TÄ voitti koko ottelun 4:n suorilla ($oNeloset–$xNeloset)!'
-: '$syyAlku $vastustajaNimi voitti koko ottelun 4:n suorilla ($oNeloset–$xNeloset)!',
-customHarjoitteluKommentti:
-'$syyAlku Minulla oli enemmän 4:n suoria ($oNeloset–$xNeloset)! Revanssi?',
-);
-} else {
-_voittorivi = [...xRuudut, ...oRuudut];
-_uhkaRivi = [];
-_onkoVakavaUhka = false;
-_aanet.soitaNappi();
-_kasitteleTasapeli(
-'$syyAlku 4:n suorat tasan ($xNeloset–$oNeloset).',
-harjoitteluKommentti:
-'$syyAlku 4:n suorat tasan $xNeloset–$oNeloset – jaetaan pisteet!',
-);
-}
-}
-bool _tarkistaVoitto(int rivi, int sarake, String merkki) {
-final voittorivi = _tekoaly.etsiVoittorivi(_lauta, rivi, sarake, merkki);
-if (voittorivi.isNotEmpty) {
-_uhkaRivi = [];
-_voittorivi = voittorivi;
-_onkoVakavaUhka = false;
-_kasitteleEraVoitto(merkki);
-return true;
-}
-if (!_lauta.any((r) => r.contains(''))) {
-_ratkaiseNeljanSuorilla('Lauta täynnä!');
-return true;
-}
-if (!_onkoSeTaTila) {
-_tilaTeksti = 'Sinun vuorosi (X)';
-}
-return false;
-}
-String _muotoileAika(int sek) =>
-'${(sek ~/ 60).toString().padLeft(2, '0')}:${(sek % 60).toString().padLeft(2, '0')}';
-String _muotoilePisteet(double p) {
-if ((p - p.round()).abs() < 0.01) {
-return p.round().toString();
-}
-return p.toStringAsFixed(1).replaceAll('.', ',');
-}
-String _vaikeustasoTeksti() {
-if (_onkoSeTaTila) return 'Äijä vs. Se-TÄ';
-if (_onkoSuurmestari) return 'Suurmestari (Se-TÄ)';
-if (_onkoHarjoittelu) return 'Harjoittelu (ei aikarajaa)';
-if (_valittuAikaMin == 5) return 'Haastaja (5 min)';
-return 'Mestari (3 min)';
-}
-Widget _muteNappi() => IconButton(
-icon: Icon(
-_aanet.mykistetty ? Icons.volume_off : Icons.volume_up,
-color: _aanet.mykistetty ? Colors.grey : Colors.indigo,
-),
-tooltip: _aanet.mykistetty ? 'Äänet päälle' : 'Mykistä äänet',
-onPressed: _vaihdaMykistys,
-);
-@override
-Widget build(BuildContext context) {
-if (_valittuAikaMin == null) {
-final bool mestariAuki = _avattuTaso >= 2;
-final bool suurmestariAuki = _avattuTaso >= 3;
-return Scaffold(
-appBar: AppBar(
-backgroundColor: Colors.transparent,
-elevation: 0,
-actions: [_muteNappi()],
-),
-body: SafeArea(
-child: Center(
-child: SingleChildScrollView(
-child: ConstrainedBox(
-constraints: const BoxConstraints(maxWidth: 440),
-child: Padding(
-padding: const EdgeInsets.symmetric(
-horizontal: 24.0, vertical: 12.0),
-child: Column(
-mainAxisAlignment: MainAxisAlignment.center,
-children: [
-ClipRRect(
-borderRadius: BorderRadius.circular(20),
-child: Image.asset(
-'assets/icon.png',
-width: 80,
-height: 80,
-fit: BoxFit.cover,
-),
-),
-const SizedBox(height: 14),
-GestureDetector(
-onTap: _kasitteleSalainenOtsikkoNapautus,
-child: const Text(
-'ÄijäShakki',
-style: TextStyle(
-fontSize: 30,
-fontWeight: FontWeight.w900,
-color: Colors.indigo,
-),
-),
-),
-const SizedBox(height: 6),
-const Text(
-'Viisi suoraan tai vinoon • Voita 3 erällä koko ottelu\nValitse vaikeustaso:',
-textAlign: TextAlign.center,
-style: TextStyle(
-fontSize: 14.5, color: Colors.black54, height: 1.4),
-),
-const SizedBox(height: 22),
-_valintaNappi(
-min: 0,
-merkki: '1',
-otsikko: 'Harjoittelu',
-kuvaus: 'Ei aikarajaa, opettavainen ja reilu vastus',
-vari: Colors.teal,
-lukittu: false,
-),
-const SizedBox(height: 10),
-_valintaNappi(
-min: 5,
-merkki: '2',
-otsikko: 'Haastaja • 5 min erät',
-kuvaus: 'Keskivaikea haaste ja sopiva pelitahti',
-vari: Colors.indigo,
-lukittu: false,
-),
-const SizedBox(height: 10),
-_valintaNappi(
-min: 3,
-merkki: '3',
-otsikko: 'Mestari • 3 min erät',
-kuvaus: mestariAuki
-? 'Kova haaste kokeneelle pelaajalle!'
-: 'Lukittu – voita ottelu Haastaja-tasolla',
-vari: Colors.deepOrange,
-lukittu: !mestariAuki,
-),
-const SizedBox(height: 10),
-_valintaNappi(
-min: -2,
-merkki: '4',
-otsikko: 'Suurmestari • Se-TÄ',
-kuvaus: suurmestariAuki
-? 'Haasta huippuunsa oppinut Se-TÄ (ei aikarajaa)'
-: 'Lukittu – voita ottelu Mestari-tasolla',
-vari: Colors.deepPurple,
-lukittu: !suurmestariAuki,
-),
-],
-),
-),
-),
-),
-),
-),
-);
-}
-final onKiire = !_onkoHarjoittelu &&
-!_onkoSeTaTila &&
-!_onkoSuurmestari &&
-_jaljellaOlevaAika <= 30 &&
-!_kierrosLoppu &&
-!_otteluLoppu;
-final onUhka = (_onkoHarjoittelu || _onkoSeTaTila) && _uhkaRivi.isNotEmpty;
-return Scaffold(
-appBar: AppBar(
-title: Text(
-'ÄijäShakki • ${_vaikeustasoTeksti()}',
-style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-),
-centerTitle: true,
-backgroundColor: Colors.transparent,
-leading: IconButton(
-icon: const Icon(Icons.arrow_back),
-tooltip: 'Vaihda vaikeustasoa',
-onPressed: _palaaValikkoon,
-),
-actions: [_muteNappi()],
-),
-body: SafeArea(
-child: Center(
-child: ConstrainedBox(
-constraints: const BoxConstraints(maxWidth: double.infinity),
-child: Padding(
-padding: const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 12.0),
-child: Column(
-children: [
-Row(
-mainAxisAlignment: MainAxisAlignment.spaceBetween,
-children: [
-_pisteKortti(_onkoSeTaTila ? 'Äijä (X)' : 'Sinä (X)',
-_pelaajanPisteet, Colors.indigo),
-_ajastinKortti(onKiire),
-_pisteKortti(
-(_onkoSeTaTila || _onkoSuurmestari)
-? 'Se-TÄ (O)'
-: 'Äijä (O)',
-_aijanPisteet,
-(_onkoSeTaTila || _onkoSuurmestari)
-? Colors.purple
-: Colors.pink.shade600),
-],
-),
-const SizedBox(height: 8),
-if (_onkoHarjoittelu && _aijanKommentti != null)
-Container(
-width: double.infinity,
-margin: const EdgeInsets.only(bottom: 6),
-padding: const EdgeInsets.symmetric(
-horizontal: 14, vertical: 9),
-decoration: BoxDecoration(
-color: onUhka
-? (_onkoVakavaUhka
-? Colors.red.shade50
-: Colors.orange.shade50)
-: Colors.amber.shade50,
-borderRadius: BorderRadius.circular(14),
-border: Border.all(
-color: onUhka
-? (_onkoVakavaUhka
-? Colors.red.shade400
-: Colors.orange.shade400)
-: Colors.amber.shade300,
-width: onUhka ? 1.6 : 1.2,
-),
-),
-child: Row(
-children: [
-CircleAvatar(
-radius: 16,
-backgroundColor: onUhka
-? (_onkoVakavaUhka
-? Colors.red.shade700
-: Colors.orange.shade800)
-: Colors.pink.shade600,
-child: onUhka
-? const Icon(Icons.warning_amber_rounded,
-color: Colors.white, size: 18)
-: const Text('Ä',
-style: TextStyle(
-color: Colors.white,
-fontWeight: FontWeight.bold,
-fontSize: 15)),
-),
-const SizedBox(width: 10),
-Expanded(
-child: Text(
-_aijanKommentti!,
-style: TextStyle(
-fontSize: 13.5,
-fontWeight:
-onUhka ? FontWeight.w600 : FontWeight.normal,
-color: Colors.black87,
-height: 1.25,
-),
-),
-),
-],
-),
-),
-Text(
-_tilaTeksti,
-textAlign: TextAlign.center,
-style: TextStyle(
-fontSize: 17,
-fontWeight: FontWeight.bold,
-color: _aikaLoppunut
-? Colors.red.shade700
-: (_otteluLoppu
-? Colors.green.shade800
-: (_kierrosLoppu ? Colors.indigo : Colors.black87)),
-),
-),
-const SizedBox(height: 6),
-Expanded(
-child: Center(
-child: PelilautaWidget(
-automaattiZoomPaalla: _automaattiZoomPaalla,
-onVaihdaAutomaattiZoom: () {
-setState(() =>
-_automaattiZoomPaalla = !_automaattiZoomPaalla);
-},
-key: _lautaKey,
-lauta: _lauta,
-voittorivi: _voittorivi,
-uhkaRivi: _uhkaRivi,
-onkoVakavaUhka: _onkoVakavaUhka,
-viimeisinSiirto: _viimeisinSiirto,
-estetty:
-_kierrosLoppu || _otteluLoppu || _tietokoneMiettii,
-onValitseRuutu: _pelaajanSiirto,
-onZoomNappiPainettu: _aanet.soitaNappi,
-onZoomMuuttui: () => setState(() {}),
-),
-),
-),
-const SizedBox(height: 8),
-Row(
-mainAxisAlignment: MainAxisAlignment.center,
-children: [
-if (_lautaKey.currentState != null)
-_lautaKey.currentState!.zoomOhjaimet(),
-const SizedBox(width: 10),
-Flexible(
-child: FilledButton.icon(
-onPressed: _kasitteleAlapainike,
-icon: Icon(_otteluLoppu
-? Icons.emoji_events
-: (_onkoEraKesken ? Icons.flag : Icons.refresh)),
-label: Text(
-_otteluLoppu
-? 'Uusi ottelu'
-: (_onkoEraKesken
-? 'Luovuta erä'
-: ((_onkoHarjoittelu ||
-_onkoSeTaTila ||
-_onkoSuurmestari)
-? 'Seuraava erä'
-: 'Seuraava erä ($_valittuAikaMin min)')),
-overflow: TextOverflow.ellipsis,
-),
-style: FilledButton.styleFrom(
-backgroundColor: _otteluLoppu
-? Colors.green.shade700
-: (_onkoEraKesken
-? Colors.orange.shade800
-: (_aikaLoppunut
-? Colors.red.shade700
-: null)),
-padding: const EdgeInsets.symmetric(
-horizontal: 20, vertical: 11),
-textStyle: const TextStyle(
-fontSize: 14.5, fontWeight: FontWeight.bold),
-),
-),
-),
-if (_onkoSeTaTila) ...[
-const SizedBox(width: 8),
-FilledButton.tonalIcon(
-onPressed: () => _opetaSeTaTaustalla(50),
-icon: const Icon(Icons.school),
-label: Text('Opeta 50 (${_seTaMuisti.pelatutErat})'),
-),
-],
-],
-),
-],
-),
-),
-),
-),
-),
-);
-}
-Widget _valintaNappi({
-required int min,
-required String merkki,
-required String otsikko,
-required String kuvaus,
-required Color vari,
-required bool lukittu,
-}) {
-final Color nayttoVari = lukittu ? Colors.grey : vari;
-return SizedBox(
-width: double.infinity,
-child: ElevatedButton(
-onPressed: lukittu ? null : () => _aloitaOtteluAjalla(min),
-style: ElevatedButton.styleFrom(
-backgroundColor: lukittu ? Colors.grey.shade100 : Colors.white,
-foregroundColor: nayttoVari,
-disabledBackgroundColor: Colors.grey.shade100,
-disabledForegroundColor: Colors.grey,
-elevation: lukittu ? 0 : 2,
-padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-shape: RoundedRectangleBorder(
-borderRadius: BorderRadius.circular(16),
-side: BorderSide(
-color: nayttoVari.withValues(alpha: lukittu ? 0.25 : 0.35),
-width: 1.5,
-),
-),
-),
-child: Row(
-children: [
-CircleAvatar(
-backgroundColor: nayttoVari.withValues(alpha: 0.12),
-foregroundColor: nayttoVari,
-child: lukittu
-? const Icon(Icons.lock_outline, size: 18)
-: Text(
-merkki,
-style: const TextStyle(
-fontWeight: FontWeight.bold, fontSize: 16),
-),
-),
-const SizedBox(width: 16),
-Expanded(
-child: Column(
-crossAxisAlignment: CrossAxisAlignment.start,
-children: [
-Text(
-otsikko,
-style: const TextStyle(
-fontSize: 16, fontWeight: FontWeight.bold),
-),
-Text(
-kuvaus,
-style:
-const TextStyle(fontSize: 12.5, color: Colors.black54),
-),
-],
-),
-),
-Icon(
-lukittu ? Icons.lock : Icons.arrow_forward_ios,
-size: 16,
-),
-],
-),
-),
-);
-}
-Widget _ajastinKortti(bool onKiire) {
-if (_onkoSeTaTila || _onkoSuurmestari) {
-return Container(
-padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-decoration: BoxDecoration(
-color: Colors.white,
-borderRadius: BorderRadius.circular(14),
-boxShadow: [
-BoxShadow(
-color: Colors.black.withValues(alpha: 0.05),
-blurRadius: 8,
-offset: const Offset(0, 3),
-),
-],
-),
-child: Column(
-children: [
-Row(
-mainAxisSize: MainAxisSize.min,
-children: [
-const Icon(Icons.trending_up, size: 14, color: Colors.purple),
-const SizedBox(width: 4),
-Text(
-_onkoSuurmestari ? 'Suurmestari' : _seTaMuisti.tasoNimi,
-style: const TextStyle(
-fontSize: 11.5,
-fontWeight: FontWeight.w600,
-color: Colors.purple,
-),
-),
-],
-),
-const SizedBox(height: 1),
-Text(
-_onkoSuurmestari
-? 'Ei aikarajaa'
-: 'Tappio: ${_seTaMuisti.tappioProsentti.toStringAsFixed(0)} %',
-style: const TextStyle(
-fontSize: 16,
-fontWeight: FontWeight.bold,
-color: Colors.black87,
-),
-),
-Text(
-'H:${_seTaMuisti.painot['hyokkaysKerroin']!.toStringAsFixed(2)} • P:${_seTaMuisti.painot['puolustusKerroin']!.toStringAsFixed(2)}',
-style: const TextStyle(fontSize: 10.5, color: Colors.black54),
-),
-],
-),
-);
-}
-return Container(
-padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-decoration: BoxDecoration(
-color: onKiire ? Colors.red.shade50 : Colors.white,
-borderRadius: BorderRadius.circular(14),
-border:
-onKiire ? Border.all(color: Colors.red.shade400, width: 1.5) : null,
-boxShadow: [
-BoxShadow(
-color: Colors.black.withValues(alpha: 0.05),
-blurRadius: 8,
-offset: const Offset(0, 3)),
-],
-),
-child: Column(
-children: [
-Row(
-mainAxisSize: MainAxisSize.min,
-children: [
-Icon(_onkoHarjoittelu ? Icons.all_inclusive : Icons.timer_outlined,
-size: 15,
-color: onKiire ? Colors.red.shade700 : Colors.black54),
-const SizedBox(width: 4),
-Text(
-_onkoHarjoittelu ? 'Harjoittelu' : 'Eräaika',
-style: TextStyle(
-fontSize: 12,
-fontWeight: FontWeight.w600,
-color: onKiire ? Colors.red.shade700 : Colors.black54,
-),
-),
-],
-),
-const SizedBox(height: 1),
-Text(
-_onkoHarjoittelu ? 'Ei rajaa' : _muotoileAika(_jaljellaOlevaAika),
-style: TextStyle(
-fontSize: _onkoHarjoittelu ? 16 : 19,
-fontWeight: FontWeight.bold,
-color: onKiire ? Colors.red.shade700 : Colors.black87,
-),
-),
-],
-),
-);
-}
-Widget _pisteKortti(String otsikko, double pisteet, Color vari) {
-return Container(
-width: 112,
-padding: const EdgeInsets.symmetric(vertical: 7),
-decoration: BoxDecoration(
-color: Colors.white,
-borderRadius: BorderRadius.circular(14),
-boxShadow: [
-BoxShadow(
-color: Colors.black.withValues(alpha: 0.05),
-blurRadius: 8,
-offset: const Offset(0, 3)),
-],
-),
-child: Column(
-children: [
-Text(otsikko,
-style: TextStyle(
-fontSize: 13, fontWeight: FontWeight.w600, color: vari)),
-const SizedBox(height: 1),
-Text('${_muotoilePisteet(pisteet)} / 3',
-style:
-const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-],
-),
-);
-}
+        _tilaTeksti =
+            customOtteluTeksti ??
+            (_onkoSeTaTila
+                ? 'Se-TÄ voitti koko ottelun! ($pisteet)'
+                : '$vastustajaNimi voitti koko ottelun! ($pisteet)');
+        _aijanKommentti = _onkoHarjoittelu
+            ? (customHarjoitteluKommentti ??
+                  'Kiitos mahtavasta ottelusta! Otetaanko revanssi?')
+            : null;
+      } else {
+        _tilaTeksti =
+            customEraTeksti ??
+            (_onkoSeTaTila
+                ? 'Se-TÄ vei erän! Tilanne $pisteet'
+                : '$vastustajaNimi vei erän! Tilanne $pisteet');
+        _aijanKommentti = _onkoHarjoittelu
+            ? (customHarjoitteluKommentti ??
+                  'Sainpas rivin kasaan! Hyvä vastus olit, seuraavassa erässä tasoitat!')
+            : null;
+      }
+    }
+  }
+
+  void _ratkaiseNeljanSuorilla(String syyAlku) {
+    final xSuorat = _etsiNeljanSuorat('X');
+    final oSuorat = _etsiNeljanSuorat('O');
+    final int xNeloset = xSuorat.length;
+    final int oNeloset = oSuorat.length;
+    final List<Point<int>> xRuudut = [for (final suora in xSuorat) ...suora];
+    final List<Point<int>> oRuudut = [for (final suora in oSuorat) ...suora];
+    final vastustajaNimi = _onkoSuurmestari ? 'Se-TÄ' : 'Äijä';
+    if (xNeloset > oNeloset) {
+      _voittorivi = xRuudut;
+      _uhkaRivi = oRuudut;
+      _onkoVakavaUhka = false;
+      final pisteet =
+          '${_muotoilePisteet(_pelaajanPisteet + 1.0)}–${_muotoilePisteet(_aijanPisteet)}';
+      final avausViesti =
+          (_pelaajanPisteet + 1.0 >= otteluVoittoRaja && !_onkoSeTaTila)
+          ? _tarkistaTasonAvausOtteluVoitosta()
+          : '';
+      _kasitteleEraVoitto(
+        'X',
+        customEraTeksti: _onkoSeTaTila
+            ? '$syyAlku Äijä vei erän 4:n suorilla ($xNeloset–$oNeloset)! Tilanne $pisteet'
+            : '$syyAlku Voitit erän 4:n suorilla ($xNeloset–$oNeloset)! Tilanne $pisteet',
+        customOtteluTeksti: _onkoSeTaTila
+            ? '$syyAlku Äijä voitti koko ottelun 4:n suorilla ($xNeloset–$oNeloset)!'
+            : '$syyAlku Voitit koko ottelun 4:n suorilla ($xNeloset–$oNeloset)!$avausViesti',
+        customHarjoitteluKommentti:
+            '$syyAlku Veit erän 4:n suorilla $xNeloset–$oNeloset! Hienosti pelattu!',
+      );
+    } else if (oNeloset > xNeloset) {
+      _voittorivi = oRuudut;
+      _uhkaRivi = xRuudut;
+      _onkoVakavaUhka = false;
+      final pisteet =
+          '${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet + 1.0)}';
+      _kasitteleEraVoitto(
+        'O',
+        customEraTeksti: _onkoSeTaTila
+            ? '$syyAlku Se-TÄ vei erän 4:n suorilla ($oNeloset–$xNeloset)! Tilanne $pisteet'
+            : '$syyAlku $vastustajaNimi vei erän 4:n suorilla ($oNeloset–$xNeloset)! Tilanne $pisteet',
+        customOtteluTeksti: _onkoSeTaTila
+            ? '$syyAlku Se-TÄ voitti koko ottelun 4:n suorilla ($oNeloset–$xNeloset)!'
+            : '$syyAlku $vastustajaNimi voitti koko ottelun 4:n suorilla ($oNeloset–$xNeloset)!',
+        customHarjoitteluKommentti:
+            '$syyAlku Minulla oli enemmän 4:n suoria ($oNeloset–$xNeloset)! Revanssi?',
+      );
+    } else {
+      _voittorivi = [...xRuudut, ...oRuudut];
+      _uhkaRivi = [];
+      _onkoVakavaUhka = false;
+      _aanet.soitaNappi();
+      _kasitteleTasapeli(
+        '$syyAlku 4:n suorat tasan ($xNeloset–$oNeloset).',
+        harjoitteluKommentti:
+            '$syyAlku 4:n suorat tasan $xNeloset–$oNeloset – jaetaan pisteet!',
+      );
+    }
+  }
+
+  bool _tarkistaVoitto(int rivi, int sarake, String merkki) {
+    final voittorivi = _tekoaly.etsiVoittorivi(_lauta, rivi, sarake, merkki);
+    if (voittorivi.isNotEmpty) {
+      _uhkaRivi = [];
+      _voittorivi = voittorivi;
+      _onkoVakavaUhka = false;
+      _kasitteleEraVoitto(merkki);
+      return true;
+    }
+    if (!_lauta.any((r) => r.contains(''))) {
+      _ratkaiseNeljanSuorilla('Lauta täynnä!');
+      return true;
+    }
+    if (!_onkoSeTaTila) {
+      _tilaTeksti = 'Sinun vuorosi (X)';
+    }
+    return false;
+  }
+
+  String _muotoileAika(int sek) =>
+      '${(sek ~/ 60).toString().padLeft(2, '0')}:${(sek % 60).toString().padLeft(2, '0')}';
+  String _muotoilePisteet(double p) {
+    if ((p - p.round()).abs() < 0.01) {
+      return p.round().toString();
+    }
+    return p.toStringAsFixed(1).replaceAll('.', ',');
+  }
+
+  String _vaikeustasoTeksti() {
+    if (_onkoSeTaTila) return 'Äijä vs. Se-TÄ';
+    if (_onkoSuurmestari) return 'Suurmestari (Se-TÄ)';
+    if (_onkoHarjoittelu) return 'Harjoittelu (ei aikarajaa)';
+    if (_valittuAikaMin == 5) return 'Haastaja (5 min)';
+    return 'Mestari (3 min)';
+  }
+
+  String _kerroinMuutosTeksti(String avain, String lyhenne) {
+    final double nyt = _seTaMuisti.painot[avain] ?? 1.0;
+    final double ennen = _edellisetPainot[avain] ?? nyt;
+    final double ero = nyt - ennen;
+    final String nuoli = ero > 0.004 ? '↑' : (ero < -0.004 ? '↓' : '');
+    return '$lyhenne:${nyt.toStringAsFixed(2)}$nuoli';
+  }
+
+  Widget _muteNappi() {
+    final IconData ikoni;
+    final String vihje;
+    final Color vari;
+
+    if (_aanet.mykistetty) {
+      ikoni = Icons.volume_off;
+      vihje = 'Äänet: Mykistetty (klikata -> Retro)';
+      vari = Colors.grey;
+    } else if (_aanet.onkoNhlTeema) {
+      ikoni = Icons.sports_hockey;
+      vihje = 'Äänet: NHL Urut (klikata -> Mykistä)';
+      vari = Colors.deepOrange;
+    } else {
+      ikoni = Icons.volume_up;
+      vihje = 'Äänet: Retro (klikata -> NHL Urut)';
+      vari = Colors.indigo;
+    }
+
+    return IconButton(
+      icon: Icon(ikoni, color: vari),
+      tooltip: vihje,
+      onPressed: () {
+        setState(() {
+          if (_aanet.mykistetty) {
+            _aanet.mykistetty = false;
+            _aanet.onkoNhlTeema = false;
+            _aanet.soitaNappi();
+          } else if (!_aanet.onkoNhlTeema) {
+            _aanet.onkoNhlTeema = true;
+            _aanet.soitaEraVoitto();
+          } else {
+            _aanet.mykistetty = true;
+          }
+        });
+      },
+    );
+  }
+
+
+  @override
+  Widget build(BuildContext context) {
+    if (_valittuAikaMin == null) {
+      final bool mestariAuki = _avattuTaso >= 2;
+      final bool suurmestariAuki = _avattuTaso >= 3;
+      return Scaffold(
+        extendBodyBehindAppBar:
+            true, // Valinnainen: ulottaa taustan myös ylösappBar: AppBar(
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          actions: [_muteNappi()],
+        ),
+        body: ValikkoTausta(
+          child: SafeArea(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24.0, 8.0, 24.0, 20.0),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          height: MediaQuery.of(context).size.height * 0.25,
+                        ),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: Image.asset(
+                            'assets/icon.png',
+                            width: 72,
+                            height: 72,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+
+                        const SizedBox(height: 14),
+                        GestureDetector(
+                          onTap: _kasitteleSalainenOtsikkoNapautus,
+                          child: const Text(
+                            'ÄijäShakki',
+                            style: TextStyle(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.indigo,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Viisi suoraan tai vinoon • Voita 3 erällä koko ottelu\nValitse vaikeustaso:',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            color: Colors.black54,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                        _valintaNappi(
+                          min: 0,
+                          merkki: '1',
+                          otsikko: 'Harjoittelu',
+                          kuvaus: 'Ei aikarajaa, opettavainen ja reilu vastus',
+                          vari: Colors.teal,
+                          lukittu: false,
+                        ),
+                        const SizedBox(height: 10),
+                        _valintaNappi(
+                          min: 5,
+                          merkki: '2',
+                          otsikko: 'Haastaja • 5 min erät',
+                          kuvaus: 'Keskivaikea haaste ja sopiva pelitahti',
+                          vari: Colors.indigo,
+                          lukittu: false,
+                        ),
+                        const SizedBox(height: 10),
+                        _valintaNappi(
+                          min: 3,
+                          merkki: '3',
+                          otsikko: 'Mestari • 3 min erät',
+                          kuvaus: mestariAuki
+                              ? 'Kova haaste kokeneelle pelaajalle!'
+                              : 'Lukittu – voita ottelu Haastaja-tasolla',
+                          vari: Colors.deepOrange,
+                          lukittu: !mestariAuki,
+                        ),
+                        const SizedBox(height: 10),
+                        _valintaNappi(
+                          min: -2,
+                          merkki: '4',
+                          otsikko: 'Suurmestari • Se-TÄ',
+                          kuvaus: suurmestariAuki
+                              ? 'Haasta huippuunsa oppinut Se-TÄ (ei aikarajaa)'
+                              : 'Lukittu – voita ottelu Mestari-tasolla',
+                          vari: Colors.deepPurple,
+                          lukittu: !suurmestariAuki,
+                        ),
+
+                        if (_kehittajaNappiNakyvissa) ...[
+                          const SizedBox(height: 10),
+                          _valintaNappi(
+                            min: -99,
+                            merkki: '5',
+                            otsikko: 'Kehittäjä',
+                            kuvaus:
+                                'Se-TÄ:n opetus, kertoimet ja testaustyökalut',
+                            vari: Colors.blueGrey,
+                            lukittu: false,
+                            onTapOverride: () {
+                              _aanet.soitaNappi();
+                              _avaaKehittajaValikko();
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final onKiire =
+        !_onkoHarjoittelu &&
+        !_onkoSeTaTila &&
+        !_onkoSuurmestari &&
+        _jaljellaOlevaAika <= 30 &&
+        !_kierrosLoppu &&
+        !_otteluLoppu;
+    final onUhka = (_onkoHarjoittelu || _onkoSeTaTila) && _uhkaRivi.isNotEmpty;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          'ÄijäShakki • ${_vaikeustasoTeksti()}',
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
+        centerTitle: true,
+        backgroundColor: Colors.transparent,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Vaihda vaikeustasoa',
+          onPressed: _palaaValikkoon,
+        ),
+        actions: [_muteNappi()],
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: double.infinity),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10.0, 6.0, 10.0, 12.0),
+              child: Column(
+                children: [
+                  if (_onkoSeTaTila)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: Colors.purple.withValues(alpha: 0.25),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.05),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            'Se-TÄ • ${_seTaMuisti.tasoNimi} • Opitut erät: ${_seTaMuisti.pelatutErat} (Tappio: ${_seTaMuisti.tappioProsentti.toStringAsFixed(0)} %)',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.purple,
+                            ),
+                          ),
+
+                          const SizedBox(height: 4),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 8,
+                            runSpacing: 2,
+                            children: [
+                              Text(
+                                _kerroinMuutosTeksti(
+                                  'hyokkaysKerroin',
+                                  'Hyökkäys',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                _kerroinMuutosTeksti(
+                                  'puolustusKerroin',
+                                  'Puolustus',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                _kerroinMuutosTeksti(
+                                  'kaksoisuhkaKerroin',
+                                  'Kaksoisuhka',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                _kerroinMuutosTeksti(
+                                  'hyppyriviKerroin',
+                                  'Hyppyrivi',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                _kerroinMuutosTeksti(
+                                  'keskustaKerroin',
+                                  'Keskusta',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _pisteKortti(
+                          'Sinä (X)',
+                          _pelaajanPisteet,
+                          Colors.indigo,
+                        ),
+                        _ajastinKortti(onKiire),
+                        _pisteKortti(
+                          _onkoSuurmestari ? 'Se-TÄ (O)' : 'Äijä (O)',
+                          _aijanPisteet,
+                          _onkoSuurmestari
+                              ? Colors.purple
+                              : Colors.pink.shade600,
+                        ),
+                      ],
+                    ),
+
+                  const SizedBox(height: 8),
+                  if (_onkoHarjoittelu && _aijanKommentti != null)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: onUhka
+                            ? (_onkoVakavaUhka
+                                  ? Colors.red.shade50
+                                  : Colors.orange.shade50)
+                            : Colors.amber.shade50,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: onUhka
+                              ? (_onkoVakavaUhka
+                                    ? Colors.red.shade400
+                                    : Colors.orange.shade400)
+                              : Colors.amber.shade300,
+                          width: onUhka ? 1.6 : 1.2,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 16,
+                            backgroundColor: onUhka
+                                ? (_onkoVakavaUhka
+                                      ? Colors.red.shade700
+                                      : Colors.orange.shade800)
+                                : Colors.pink.shade600,
+                            child: onUhka
+                                ? const Icon(
+                                    Icons.warning_amber_rounded,
+                                    color: Colors.white,
+                                    size: 18,
+                                  )
+                                : const Text(
+                                    'Ä',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _aijanKommentti!,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: onUhka
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
+                                color: Colors.black87,
+                                height: 1.25,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Text(
+                    _tilaTeksti,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: _aikaLoppunut
+                          ? Colors.red.shade700
+                          : (_otteluLoppu
+                                ? Colors.green.shade800
+                                : (_kierrosLoppu
+                                      ? Colors.indigo
+                                      : Colors.black87)),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: Center(
+                      child: PelilautaWidget(
+                        automaattiZoomPaalla: _automaattiZoomPaalla,
+                        onVaihdaAutomaattiZoom: () {
+                          setState(
+                            () =>
+                                _automaattiZoomPaalla = !_automaattiZoomPaalla,
+                          );
+                        },
+                        key: _lautaKey,
+                        lauta: _lauta,
+                        voittorivi: _voittorivi,
+                        uhkaRivi: _uhkaRivi,
+                        onkoVakavaUhka: _onkoVakavaUhka,
+                        viimeisinSiirto: _viimeisinSiirto,
+                        estetty:
+                            _kierrosLoppu || _otteluLoppu || _tietokoneMiettii,
+                        onValitseRuutu: _pelaajanSiirto,
+                        onZoomNappiPainettu: _aanet.soitaNappi,
+                        onZoomMuuttui: () => setState(() {}),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (_lautaKey.currentState != null)
+                        _lautaKey.currentState!.zoomOhjaimet(),
+                      const SizedBox(width: 10),
+                      if (_onkoSeTaTila) ...[
+                        FilledButton.icon(
+                          onPressed: _tietokoneMiettii
+                              ? null
+                              : (_seTaOdottaaKaynnistysta
+                                    ? _kaynnistaEnsimmainenSeTaEra
+                                    : _kasitteleAlapainike),
+                          icon: Icon(
+                            _seTaOdottaaKaynnistysta
+                                ? Icons.play_arrow
+                                : Icons.refresh,
+                          ),
+                          label: Text(
+                            _seTaOdottaaKaynnistysta
+                                ? 'Käynnistä 1. erä'
+                                : 'Seuraava erä',
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _seTaOdottaaKaynnistysta
+                                ? Colors.green.shade700
+                                : Colors.indigo,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 11,
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          onPressed: _tietokoneMiettii
+                              ? null
+                              : () => _opetaSeTaTaustalla(100),
+                          icon: const Icon(Icons.school),
+                          label: const Text('Opeta 100 erää'),
+                        ),
+                      ] else ...[
+                        Flexible(
+                          child: FilledButton.icon(
+                            onPressed: _kasitteleAlapainike,
+                            icon: Icon(
+                              _otteluLoppu
+                                  ? Icons.emoji_events
+                                  : (_onkoEraKesken
+                                        ? Icons.flag
+                                        : Icons.refresh),
+                            ),
+                            label: Text(
+                              _otteluLoppu
+                                  ? 'Uusi ottelu'
+                                  : (_onkoEraKesken
+                                        ? 'Luovuta erä'
+                                        : ((_onkoHarjoittelu ||
+                                                  _onkoSuurmestari)
+                                              ? 'Seuraava erä'
+                                              : 'Seuraava erä ($_valittuAikaMin min)')),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _otteluLoppu
+                                  ? Colors.green.shade700
+                                  : (_onkoEraKesken
+                                        ? Colors.orange.shade800
+                                        : (_aikaLoppunut
+                                              ? Colors.red.shade700
+                                              : null)),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 11,
+                              ),
+                              textStyle: const TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _valintaNappi({
+    required int min,
+    required String merkki,
+    required String otsikko,
+    required String kuvaus,
+    required Color vari,
+    required bool lukittu,
+    VoidCallback? onTapOverride,
+  }) {
+    final Color nayttoVari = lukittu ? Colors.grey : vari;
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton(
+        onPressed: lukittu
+            ? null
+            : () => onTapOverride != null
+                  ? onTapOverride()
+                  : _aloitaOtteluAjalla(min),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: lukittu ? Colors.grey.shade100 : Colors.white,
+          foregroundColor: nayttoVari,
+          disabledBackgroundColor: Colors.grey.shade100,
+          disabledForegroundColor: Colors.grey,
+          elevation: lukittu ? 0 : 2,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: nayttoVari.withValues(alpha: lukittu ? 0.25 : 0.35),
+              width: 1.5,
+            ),
+          ),
+        ),
+        child: Row(
+          children: [
+            CircleAvatar(
+              backgroundColor: nayttoVari.withValues(alpha: 0.12),
+              foregroundColor: nayttoVari,
+              child: lukittu
+                  ? const Icon(Icons.lock_outline, size: 18)
+                  : Text(
+                      merkki,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    otsikko,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Text(
+                    kuvaus,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: Colors.black54,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(lukittu ? Icons.lock : Icons.arrow_forward_ios, size: 16),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _ajastinKortti(bool onKiire) {
+    if (_onkoSeTaTila || _onkoSuurmestari) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.trending_up, size: 14, color: Colors.purple),
+                const SizedBox(width: 4),
+                Text(
+                  _onkoSuurmestari ? 'Suurmestari' : _seTaMuisti.tasoNimi,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.purple,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 1),
+            Text(
+              _onkoSuurmestari
+                  ? 'Ei aikarajaa'
+                  : 'Tappio: ${_seTaMuisti.tappioProsentti.toStringAsFixed(0)} %',
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: Colors.black87,
+              ),
+            ),
+            Text(
+              'H:${_seTaMuisti.painot['hyokkaysKerroin']!.toStringAsFixed(2)} • P:${_seTaMuisti.painot['puolustusKerroin']!.toStringAsFixed(2)}',
+              style: const TextStyle(fontSize: 10.5, color: Colors.black54),
+            ),
+          ],
+        ),
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      decoration: BoxDecoration(
+        color: onKiire ? Colors.red.shade50 : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: onKiire
+            ? Border.all(color: Colors.red.shade400, width: 1.5)
+            : null,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                _onkoHarjoittelu ? Icons.all_inclusive : Icons.timer_outlined,
+                size: 15,
+                color: onKiire ? Colors.red.shade700 : Colors.black54,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                _onkoHarjoittelu ? 'Harjoittelu' : 'Eräaika',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: onKiire ? Colors.red.shade700 : Colors.black54,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 1),
+          Text(
+            _onkoHarjoittelu ? 'Ei rajaa' : _muotoileAika(_jaljellaOlevaAika),
+            style: TextStyle(
+              fontSize: _onkoHarjoittelu ? 16 : 19,
+              fontWeight: FontWeight.bold,
+              color: onKiire ? Colors.red.shade700 : Colors.black87,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pisteKortti(String otsikko, double pisteet, Color vari) {
+    return Container(
+      width: 112,
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Text(
+            otsikko,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: vari,
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            '${_muotoilePisteet(pisteet)} / 3',
+            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+          ),
+        ],
+      ),
+    );
+  }
 }
