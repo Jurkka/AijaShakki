@@ -70,6 +70,12 @@ class PelilautaWidgetState extends State<PelilautaWidget>
   @override
   void didUpdateWidget(covariant PelilautaWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.voittorivi.isNotEmpty && oldWidget.voittorivi.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) nollaaNakyma();
+      });
+      return;
+    }
     if (widget.automaattiZoomPaalla &&
         (widget.viimeisinSiirto != oldWidget.viimeisinSiirto ||
             !oldWidget.automaattiZoomPaalla)) {
@@ -82,6 +88,7 @@ class PelilautaWidgetState extends State<PelilautaWidget>
       });
     }
   }
+
 
   @override
   void dispose() {
