@@ -161,11 +161,11 @@ class KehittajaDialogi extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'H: ${(p['hyokkaysKerroin'] ?? 1.0).toStringAsFixed(2)} • '
-                        'P: ${(p['puolustusKerroin'] ?? 1.0).toStringAsFixed(2)} • '
-                        'Kaks: ${(p['kaksoisuhkaKerroin'] ?? 1.0).toStringAsFixed(2)} • '
-                        'Hyppy: ${(p['hyppyriviKerroin'] ?? 1.0).toStringAsFixed(2)} • '
-                        'Kesk: ${(p['keskustaKerroin'] ?? 1.0).toStringAsFixed(2)}',
+                        'H: ${(p['hyokkaysKerroin'] ?? 1.15).toStringAsFixed(2)} • '
+                        'P: ${(p['puolustusKerroin'] ?? 1.15).toStringAsFixed(2)} • '
+                        'Kaks: ${(p['kaksoisuhkaBonus'] ?? 1.15).toStringAsFixed(2)} • '
+                        'Hyppy: ${(p['hyppyKerroin'] ?? 1.15).toStringAsFixed(2)} • '
+                        'Kesk: ${(p['keskustaKerroin'] ?? 1.15).toStringAsFixed(2)}',
                         style: const TextStyle(
                           fontSize: 11.5,
                           color: Colors.black87,

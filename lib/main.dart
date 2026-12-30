@@ -1281,7 +1281,7 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
                               ),
                               Text(
                                 _kerroinMuutosTeksti(
-                                  'kaksoisuhkaKerroin',
+                                  'kaksoisuhkaBonus',
                                   'Kaksoisuhka',
                                 ),
                                 style: const TextStyle(
@@ -1291,7 +1291,7 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
                               ),
                               Text(
                                 _kerroinMuutosTeksti(
-                                  'hyppyriviKerroin',
+                                  'hyppyKerroin',
                                   'Hyppyrivi',
                                 ),
                                 style: const TextStyle(
@@ -1311,6 +1311,7 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
                               ),
                             ],
                           ),
+
                         ],
                       ),
                     )
