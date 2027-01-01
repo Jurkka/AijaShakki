@@ -1,29 +1,76 @@
 import 'dart:convert';
 import 'dart:math';
 
+class PeliLoki {
+  static const int _maxRivit = 800;
+  static final List<String> _rivit = <String>[];
+  static bool kaytossa = false;
+
+  static void kirjaa(String kategoria, String viesti) {
+    if (!kaytossa) return;
+    _rivit.add('[$kategoria] $viesti');
+    if (_rivit.length > _maxRivit) {
+      _rivit.removeAt(0);
+    }
+  }
+
+  static List<String> get rivit => List<String>.unmodifiable(_rivit);
+  static String haeTekstina() => _rivit.join('\n');
+  static void tyhjenna() => _rivit.clear();
+}
+
+enum OpetusVastustaja {
+  kaikki('Kaikki vuorotellen', 'Äijä, TÄ-ti & Mummo'),
+  aija('Äijä', 'Äijä'),
+  tati('TÄ-ti', 'Aggressiivinen TÄ-ti'),
+  mummo('Mummo', 'Puolustava Mummo');
+
+  final String lyhytNimi;
+  final String kuvaus;
+  const OpetusVastustaja(this.lyhytNimi, this.kuvaus);
+}
+
+enum VastustajaTyyppi {
+  tasapainoinen('Tasapainoinen'),
+  aggressiivinen('Aggressiivinen'),
+  puolustava('Puolustava');
+
+  final String nimi;
+  const VastustajaTyyppi(this.nimi);
+
+  static VastustajaTyyppi fromName(String? nimi) {
+    return VastustajaTyyppi.values.firstWhere(
+      (t) => t.name == nimi,
+      orElse: () => VastustajaTyyppi.tasapainoinen,
+    );
+  }
+}
+
 class SeTaMuisti {
   static const double minKerroin = 0.85;
   static const double maxKerroin = 2.50;
-  static const double tavoiteKeskiarvo = 1.25;
+  static const double maxKeskustaKerroin = 1.30;
+  static const double tavoiteKeskiarvo = 1.35;
 
   String nimi;
   int pelatutErat;
   int voitot;
   int tappiot;
   int tasapelit;
-  int nykyinenTaso; // 0 = Taso 1, 5 = Taso 2, 3 = Taso 3
-  Map<String, double> painot;
+  int nykyinenTaso;
+
+  VastustajaTyyppi viimeisinVastustajaTyyppi;
+  Map<VastustajaTyyppi, Map<String, double>> profiiliPainot;
   List<int> viimeisetTulokset;
 
-  // 3.0 Diagnostiikka & uniikit pelit
   int uniikitOpetusErat;
   int opetusEratYhteensa;
   int tappiotAijaAloitti;
   int tappiotSetaAloitti;
   int tappiotKaksoisuhkaan;
-  int tappiotAlkupelissa; // <= 10 siirtoa
-  int tappiotKeskipelissa; // 11–22 siirtoa
-  int tappiotLoppupelissa; // >= 23 siirtoa
+  int tappiotAlkupelissa;
+  int tappiotKeskipelissa;
+  int tappiotLoppupelissa;
   int tappioSiirrotSumma;
 
   SeTaMuisti({
@@ -33,7 +80,9 @@ class SeTaMuisti {
     this.tappiot = 0,
     this.tasapelit = 0,
     this.nykyinenTaso = 0,
+    this.viimeisinVastustajaTyyppi = VastustajaTyyppi.tasapainoinen,
     Map<String, double>? painot,
+    Map<VastustajaTyyppi, Map<String, double>>? profiiliPainot,
     List<int>? viimeisetTulokset,
     this.uniikitOpetusErat = 0,
     this.opetusEratYhteensa = 0,
@@ -44,16 +93,51 @@ class SeTaMuisti {
     this.tappiotKeskipelissa = 0,
     this.tappiotLoppupelissa = 0,
     this.tappioSiirrotSumma = 0,
-  }) : painot = painot ?? _oletusPainot(),
-       viimeisetTulokset = viimeisetTulokset ?? [];
+  }) : profiiliPainot = profiiliPainot ?? _oletusProfiiliPainot(painot),
+       viimeisetTulokset = viimeisetTulokset ?? <int>[];
 
-  static Map<String, double> _oletusPainot() => {
-    'hyokkaysKerroin': 1.70,
-    'puolustusKerroin': 1.68,
-    'kaksoisuhkaBonus': 0.85,
-    'keskustaKerroin': 1.18,
-    'hyppyKerroin': 0.85,
-  };
+  Map<String, double> get painot => profiiliPainot[viimeisinVastustajaTyyppi]!;
+
+  Map<String, double> haeProfiilinPainot(VastustajaTyyppi tyyppi) =>
+      profiiliPainot[tyyppi] ?? _oletusPainotProfiilille(tyyppi);
+
+  static Map<VastustajaTyyppi, Map<String, double>> _oletusProfiiliPainot(
+    Map<String, double>? perusPainot,
+  ) {
+    return {
+      for (final tyyppi in VastustajaTyyppi.values)
+        tyyppi: perusPainot != null
+            ? Map<String, double>.from(perusPainot)
+            : _oletusPainotProfiilille(tyyppi),
+    };
+  }
+
+  static Map<String, double> _oletusPainotProfiilille(VastustajaTyyppi tyyppi) {
+    return switch (tyyppi) {
+      VastustajaTyyppi.aggressiivinen => {
+        'hyokkaysKerroin': 1.585,
+        'puolustusKerroin': 1.589,
+        'kaksoisuhkaBonus': 1.350,
+        'keskustaKerroin': 0.852,
+        'hyppyKerroin': 1.350,
+      },
+      VastustajaTyyppi.puolustava => {
+        'hyokkaysKerroin': 1.597,
+        'puolustusKerroin': 1.579,
+        'kaksoisuhkaBonus': 1.350,
+        'keskustaKerroin': 0.854,
+        'hyppyKerroin': 1.350,
+      },
+      VastustajaTyyppi.tasapainoinen => {
+        'hyokkaysKerroin': 1.563,
+        'puolustusKerroin': 1.553,
+        'kaksoisuhkaBonus': 1.350,
+        'keskustaKerroin': 0.912,
+        'hyppyKerroin': 1.350,
+      },
+    };
+  }
+
 
   double get voittoProsentti {
     if (viimeisetTulokset.isEmpty) {
@@ -87,6 +171,15 @@ class SeTaMuisti {
     return tappioSiirrotSumma / kirjattuTappiot;
   }
 
+  double get kokonaisVoittoProsentti =>
+      pelatutErat == 0 ? 0.0 : (voitot / pelatutErat) * 100.0;
+
+  double get kokonaisTappioProsentti =>
+      pelatutErat == 0 ? 0.0 : (tappiot / pelatutErat) * 100.0;
+
+  double get kokonaisTasapeliProsentti =>
+      pelatutErat == 0 ? 0.0 : (tasapelit / pelatutErat) * 100.0;
+
   String get tasoNimi {
     if (nykyinenTaso == 0) return 'Taso 1 (Harjoittelu)';
     if (nykyinenTaso == 5) return 'Taso 2 (Haastaja)';
@@ -106,15 +199,22 @@ class SeTaMuisti {
   }
 
   String toJsonString() {
+    final Map<String, dynamic> sarjoitetutProfiilit = {};
+    profiiliPainot.forEach((tyyppi, kartta) {
+      sarjoitetutProfiilit[tyyppi.name] = kartta;
+    });
+
     return jsonEncode({
-      'versio': 11,
+      'versio': 12,
       'nimi': nimi,
       'pelatutErat': pelatutErat,
       'voitot': voitot,
       'tappiot': tappiot,
       'tasapelit': tasapelit,
       'nykyinenTaso': nykyinenTaso,
+      'viimeisinVastustajaTyyppi': viimeisinVastustajaTyyppi.name,
       'painot': painot,
+      'profiiliPainot': sarjoitetutProfiilit,
       'viimeisetTulokset': viimeisetTulokset,
       'uniikitOpetusErat': uniikitOpetusErat,
       'opetusEratYhteensa': opetusEratYhteensa,
@@ -131,18 +231,45 @@ class SeTaMuisti {
   factory SeTaMuisti.fromJsonString(String jsonStr) {
     final data = jsonDecode(jsonStr) as Map<String, dynamic>;
     final int tallennettuVersio = (data['versio'] as num? ?? 8).toInt();
-    final ladatutPainot = _oletusPainot();
+    final viimeisinTyyppi = VastustajaTyyppi.fromName(
+      data['viimeisinVastustajaTyyppi'] as String?,
+    );
 
-    if (tallennettuVersio >= 10) {
-      final raakaPainot = data['painot'] as Map<String, dynamic>? ?? {};
-      raakaPainot.forEach((k, v) {
-        if (ladatutPainot.containsKey(k)) {
-          ladatutPainot[k] = (v as num).toDouble().clamp(
-            minKerroin,
-            maxKerroin,
-          );
+    final ladatutProfiilit = _oletusProfiiliPainot(null);
+
+    if (tallennettuVersio >= 12 && data['profiiliPainot'] is Map) {
+      final raakaProfiilit = data['profiiliPainot'] as Map<String, dynamic>;
+      for (final tyyppi in VastustajaTyyppi.values) {
+        final raakaKartta = raakaProfiilit[tyyppi.name];
+        if (raakaKartta is Map<String, dynamic>) {
+          raakaKartta.forEach((k, v) {
+            if (ladatutProfiilit[tyyppi]!.containsKey(k)) {
+              final double ylaRaja = k == 'keskustaKerroin'
+                  ? maxKeskustaKerroin
+                  : maxKerroin;
+              ladatutProfiilit[tyyppi]![k] = (v as num).toDouble().clamp(
+                minKerroin,
+                ylaRaja,
+              );
+            }
+          });
         }
-      });
+      }
+    } else if (tallennettuVersio >= 10 && data['painot'] is Map) {
+      final raakaPainot = data['painot'] as Map<String, dynamic>;
+      for (final tyyppi in VastustajaTyyppi.values) {
+        raakaPainot.forEach((k, v) {
+          if (ladatutProfiilit[tyyppi]!.containsKey(k)) {
+            final double ylaRaja = k == 'keskustaKerroin'
+                ? maxKeskustaKerroin
+                : maxKerroin;
+            ladatutProfiilit[tyyppi]![k] = (v as num).toDouble().clamp(
+              minKerroin,
+              ylaRaja,
+            );
+          }
+        });
+      }
     }
 
     final raakaTulokset = data['viimeisetTulokset'] as List<dynamic>? ?? [];
@@ -154,7 +281,8 @@ class SeTaMuisti {
       tappiot: (data['tappiot'] as num? ?? 0).toInt(),
       tasapelit: (data['tasapelit'] as num? ?? 0).toInt(),
       nykyinenTaso: (data['nykyinenTaso'] as num? ?? 0).toInt(),
-      painot: ladatutPainot,
+      viimeisinVastustajaTyyppi: viimeisinTyyppi,
+      profiiliPainot: ladatutProfiilit,
       viimeisetTulokset: raakaTulokset.map((e) => (e as num).toInt()).toList(),
       uniikitOpetusErat: (data['uniikitOpetusErat'] as num? ?? 0).toInt(),
       opetusEratYhteensa: (data['opetusEratYhteensa'] as num? ?? 0).toInt(),
@@ -172,29 +300,92 @@ class SeTaMuisti {
 class SeTaTekoaly {
   static const int koko = 15;
   static const List<Point<int>> suunnat = [
-    Point(0, 1),
-    Point(1, 0),
-    Point(1, 1),
-    Point(1, -1),
+    Point<int>(0, 1),
+    Point<int>(1, 0),
+    Point<int>(1, 1),
+    Point<int>(1, -1),
   ];
 
   final Random _satunnainen = Random();
   Map<String, double> _kokeiltavatPainot = {};
+  VastustajaTyyppi _aktiivinenTyyppi = VastustajaTyyppi.tasapainoinen;
+  double _aktiivinenTutkimisAste = 0.0;
 
   int _vastustajanKaksoisuhat = 0;
+  int _vastustajanHyppyUhat = 0;
   int _vastustajanKeskustaSiirrot = 0;
   int _vastustajanSiirrotYhteensa = 0;
   int _vastustajanVahvatUhat = 0;
+
+  int _omatKaksoisuhat = 0;
+  int _omatHyppyUhat = 0;
   int _omatNeljanSuorat = 0;
   int _vastustajanNeljanSuorat = 0;
-  void aloitaEra() {
+
+  VastustajaTyyppi get aktiivinenVastustajaTyyppi => _aktiivinenTyyppi;
+  void aloitaEra({VastustajaTyyppi? oletusTyyppi, bool kirjaaLokiin = true}) {
     _kokeiltavatPainot = {};
+    _aktiivinenTyyppi = VastustajaTyyppi.tasapainoinen;
+    _aktiivinenTutkimisAste = 0.0;
+
     _vastustajanKaksoisuhat = 0;
+    _vastustajanHyppyUhat = 0;
     _vastustajanKeskustaSiirrot = 0;
     _vastustajanSiirrotYhteensa = 0;
     _vastustajanVahvatUhat = 0;
+    _omatKaksoisuhat = 0;
+    _omatHyppyUhat = 0;
     _omatNeljanSuorat = 0;
     _vastustajanNeljanSuorat = 0;
+    if (kirjaaLokiin) {
+      PeliLoki.kirjaa(
+        'ERÄ',
+        'Aloitettu • Lähtöprofiili: ${_aktiivinenTyyppi.nimi}',
+      );
+    }
+  }
+
+  void _alustaKokeiltavatPainot(SeTaMuisti muisti, VastustajaTyyppi tyyppi) {
+    _aktiivinenTyyppi = tyyppi;
+    _kokeiltavatPainot = Map<String, double>.from(
+      muisti.haeProfiilinPainot(tyyppi),
+    );
+    if (_aktiivinenTutkimisAste > 0) {
+      _kokeiltavatPainot.updateAll((key, val) {
+        final muutos =
+            (_satunnainen.nextDouble() - 0.5) * _aktiivinenTutkimisAste;
+        final double ylaRaja = key == 'keskustaKerroin'
+            ? SeTaMuisti.maxKeskustaKerroin
+            : SeTaMuisti.maxKerroin;
+        return (val + muutos).clamp(SeTaMuisti.minKerroin, ylaRaja);
+      });
+    }
+  }
+
+  VastustajaTyyppi _tunnistaVastustajaTyyppi(VastustajaTyyppi nykyinen) {
+    if (nykyinen == VastustajaTyyppi.aggressiivinen) {
+      return nykyinen;
+    }
+    if (_vastustajanSiirrotYhteensa < 6 || _vastustajanSiirrotYhteensa > 22) {
+      return nykyinen;
+    }
+    final double uhkaSuhde =
+        _vastustajanVahvatUhat / _vastustajanSiirrotYhteensa;
+    final double hyppySuhde =
+        _vastustajanHyppyUhat / _vastustajanSiirrotYhteensa;
+
+    if (_vastustajanKaksoisuhat >= 1 ||
+        uhkaSuhde >= 0.42 ||
+        hyppySuhde >= 0.25) {
+      return VastustajaTyyppi.aggressiivinen;
+    }
+    if (uhkaSuhde <= 0.16 &&
+        _vastustajanKaksoisuhat == 0 &&
+        _vastustajanHyppyUhat == 0 &&
+        _vastustajanSiirrotYhteensa >= 7) {
+      return VastustajaTyyppi.puolustava;
+    }
+    return nykyinen;
   }
 
   void tarkkaileVastustajanSiirtoa(
@@ -213,12 +404,23 @@ class SeTaTekoaly {
       siirto.y,
       vastustajaMerkki,
     );
+    final bool onHyppy = _onkoHyppyUhkaRuudussa(
+      lauta,
+      siirto.x,
+      siirto.y,
+      vastustajaMerkki,
+    );
+
     if (uhat >= 2) {
       _vastustajanKaksoisuhat++;
     }
-    if (uhat >= 1) {
+    if (uhat >= 1 || onHyppy) {
       _vastustajanVahvatUhat++;
     }
+    if (onHyppy) {
+      _vastustajanHyppyUhat++;
+    }
+
     final etaisyys =
         (siirto.x - koko ~/ 2).abs() + (siirto.y - koko ~/ 2).abs();
     if (etaisyys <= 4) _vastustajanKeskustaSiirrot++;
@@ -265,43 +467,42 @@ class SeTaTekoaly {
     }
   }
 
-  /// Mukauttaa eräkohtaisia kertoimia lennosta vastustajan pelityylin mukaan
   Map<String, double> _haeMukautetutPainot(int siirtojaLaudalla) {
     final mukautetut = Map<String, double>.from(_kokeiltavatPainot);
-    if (_vastustajanSiirrotYhteensa < 3) return mukautetut;
 
-    final double uhkaSuhde =
-        _vastustajanVahvatUhat / _vastustajanSiirrotYhteensa;
-    final double keskustaSuhde =
-        _vastustajanKeskustaSiirrot / _vastustajanSiirrotYhteensa;
+    if (siirtojaLaudalla > 14) {
+      final double loppupeliAste = ((siirtojaLaudalla - 14) / 24.0).clamp(
+        0.0,
+        1.0,
+      );
+      final double keskustaKerroinNyt =
+          mukautetut['keskustaKerroin']! * (1.0 - 0.62 * loppupeliAste);
+      mukautetut['keskustaKerroin'] = max(0.35, keskustaKerroinNyt);
+    }
 
-    // 1. Aggressiivinen tai kaksoisuhkia rakentava vastustaja -> tiukennetaan puolustusta
-    if (_vastustajanKaksoisuhat >= 1 || uhkaSuhde > 0.42) {
-      mukautetut['puolustusKerroin'] = (mukautetut['puolustusKerroin']! * 1.16)
+    if (_aktiivinenTyyppi == VastustajaTyyppi.aggressiivinen) {
+      mukautetut['puolustusKerroin'] = (mukautetut['puolustusKerroin']! * 1.12)
           .clamp(SeTaMuisti.minKerroin, SeTaMuisti.maxKerroin);
-      mukautetut['kaksoisuhkaBonus'] = (mukautetut['kaksoisuhkaBonus']! * 1.25)
+      mukautetut['kaksoisuhkaBonus'] = (mukautetut['kaksoisuhkaBonus']! * 1.18)
           .clamp(SeTaMuisti.minKerroin, SeTaMuisti.maxKerroin);
+      mukautetut['hyppyKerroin'] = (mukautetut['hyppyKerroin']! * 1.12).clamp(
+        SeTaMuisti.minKerroin,
+        SeTaMuisti.maxKerroin,
+      );
+    } else if (_aktiivinenTyyppi == VastustajaTyyppi.puolustava &&
+        siirtojaLaudalla >= 8) {
+      mukautetut['hyokkaysKerroin'] = (mukautetut['hyokkaysKerroin']! * 1.14)
+          .clamp(SeTaMuisti.minKerroin, SeTaMuisti.maxKerroin);
+      mukautetut['kaksoisuhkaBonus'] = (mukautetut['kaksoisuhkaBonus']! * 1.15)
+          .clamp(SeTaMuisti.minKerroin, SeTaMuisti.maxKerroin);
+    }
+
+    if (siirtojaLaudalla >= 26) {
       mukautetut['hyppyKerroin'] = (mukautetut['hyppyKerroin']! * 1.15).clamp(
         SeTaMuisti.minKerroin,
         SeTaMuisti.maxKerroin,
       );
-    }
-    // 2. Passiivinen puolustusmuuri -> nostetaan omaa hyökkäystä voiton hakemiseksi
-    else if (uhkaSuhde < 0.22 && siirtojaLaudalla >= 10) {
-      mukautetut['hyokkaysKerroin'] = (mukautetut['hyokkaysKerroin']! * 1.18)
-          .clamp(SeTaMuisti.minKerroin, SeTaMuisti.maxKerroin);
-      if (keskustaSuhde < 0.35) {
-        mukautetut['keskustaKerroin'] =
-            (mukautetut['keskustaKerroin']! * 1.12).clamp(
-              SeTaMuisti.minKerroin,
-              SeTaMuisti.maxKerroin,
-            );
-      }
-    }
-
-    // 3. Myöhäinen loppupeli (> 55 siirtoa) kovan paineen alla -> varmistetaan tasapeli
-    if (siirtojaLaudalla > 55 && uhkaSuhde > 0.35) {
-      mukautetut['puolustusKerroin'] = (mukautetut['puolustusKerroin']! * 1.15)
+      mukautetut['kaksoisuhkaBonus'] = (mukautetut['kaksoisuhkaBonus']! * 1.15)
           .clamp(SeTaMuisti.minKerroin, SeTaMuisti.maxKerroin);
     }
 
@@ -314,21 +515,29 @@ class SeTaTekoaly {
     String omaMerkki = 'O',
     double? tutkimisAste,
     bool onOpetus = false,
+    bool kirjaaLokiin = true,
+    bool kaytaVcf = true,
+    bool kaytaAlphaBeta = true,
   }) {
-    final double dynaaminenAste =
-        tutkimisAste ??
-        ((muisti.tappioProsentti / 100.0) * 0.18).clamp(0.01, 0.18);
-
     if (_kokeiltavatPainot.isEmpty) {
-      _kokeiltavatPainot = Map<String, double>.from(muisti.painot);
-      if (dynaaminenAste > 0) {
-        _kokeiltavatPainot.updateAll((key, val) {
-          final muutos = (_satunnainen.nextDouble() - 0.5) * dynaaminenAste;
-          return (val + muutos).clamp(
-            SeTaMuisti.minKerroin,
-            SeTaMuisti.maxKerroin,
+      _aktiivinenTutkimisAste =
+          tutkimisAste ??
+          ((muisti.tappioProsentti / 100.0) * 0.18).clamp(0.01, 0.18);
+      _alustaKokeiltavatPainot(muisti, _aktiivinenTyyppi);
+    } else {
+      final VastustajaTyyppi tarkistettuTyyppi = _tunnistaVastustajaTyyppi(
+        _aktiivinenTyyppi,
+      );
+      if (tarkistettuTyyppi != _aktiivinenTyyppi) {
+        if (kirjaaLokiin) {
+          PeliLoki.kirjaa(
+            'TUNNISTUS',
+            '${_aktiivinenTyyppi.nimi} -> ${tarkistettuTyyppi.nimi} '
+                '(siirrot: $_vastustajanSiirrotYhteensa, kaksois: $_vastustajanKaksoisuhat, hypyt: $_vastustajanHyppyUhat)',
           );
-        });
+        }
+        _alustaKokeiltavatPainot(muisti, tarkistettuTyyppi);
+        muisti.viimeisinVastustajaTyyppi = tarkistettuTyyppi;
       }
     }
 
@@ -363,55 +572,162 @@ class SeTaTekoaly {
     }
 
     if (ehdokkaat.isEmpty) {
-      return const Point<int>(koko ~/ 2, koko ~/ 2);
+      const keskusta = Point<int>(koko ~/ 2, koko ~/ 2);
+      if (kirjaaLokiin) {
+        PeliLoki.kirjaa(
+          'SIIRTO',
+          'Se-TÄ -> (${keskusta.x},${keskusta.y}) [Avaus keskustaan]',
+        );
+      }
+      return keskusta;
     }
 
     ehdokkaat.sort((a, b) => b.arvo.compareTo(a.arvo));
 
-    // 1. Välitön 5-suora (oma voitto tai vastustajan 5-suoran pakollinen esto)
+    Point<int> valittuSiirto;
+
     if (ehdokkaat.first.arvo >= 90000.0) {
-      return ehdokkaat.first.piste;
-    }
-
-    // 2. Oma VCF-pakkovoittohaku (etsii 6 siirron pakottavan 4:n suorien ketjun)
-    final Point<int>? omaVcf = _etsiVcfVoitto(lauta, omaMerkki, vastustaja, 6);
-    if (omaVcf != null) {
-      return omaVcf;
-    }
-
-    // 3. Suora avoin 4 tai vastustajan avoimen 4:n esto
-    if (ehdokkaat.first.arvo >= 18000.0) {
-      return ehdokkaat.first.piste;
-    }
-
-    // 4. Puolustava VCF-esto: tarkistetaan onko vastustajalla 4 siirron pakkovoittoketju
-    final Point<int>? vastVcf = _etsiVcfVoitto(lauta, vastustaja, omaMerkki, 4);
-    if (vastVcf != null) {
-      lauta[vastVcf.x][vastVcf.y] = omaMerkki;
-      final bool suoraEstoToimii =
-          _etsiVcfVoitto(lauta, vastustaja, omaMerkki, 4) == null;
-      lauta[vastVcf.x][vastVcf.y] = '';
-
-      if (suoraEstoToimii) {
-        return vastVcf;
-      }
-
-      final int estoTutkittavat = min(8, ehdokkaat.length);
-      for (int i = 0; i < estoTutkittavat; i++) {
-        final Point<int> ehdokas = ehdokkaat[i].piste;
-        lauta[ehdokas.x][ehdokas.y] = omaMerkki;
-        final bool katkaisee =
-            _etsiVcfVoitto(lauta, vastustaja, omaMerkki, 4) == null;
-        lauta[ehdokas.x][ehdokas.y] = '';
-        if (katkaisee) {
-          return ehdokas;
+      final pakkoEhdokkaat =
+          ehdokkaat.where((e) => e.arvo >= 90000.0).toList();
+      if (pakkoEhdokkaat.length == 1) {
+        valittuSiirto = pakkoEhdokkaat.first.piste;
+      } else {
+        double parasPakkoArvo = -double.infinity;
+        valittuSiirto = pakkoEhdokkaat.first.piste;
+        for (final ehdokas in pakkoEhdokkaat) {
+          lauta[ehdokas.piste.x][ehdokas.piste.y] = omaMerkki;
+          final double arvo = _alphaBeta3Siirtoa(
+            lauta,
+            omaMerkki,
+            vastustaja,
+            ehdokas.arvo,
+            parasPakkoArvo,
+            aktiivisetPainot,
+          );
+          lauta[ehdokas.piste.x][ehdokas.piste.y] = '';
+          if (arvo > parasPakkoArvo) {
+            parasPakkoArvo = arvo;
+            valittuSiirto = ehdokas.piste;
+          }
         }
       }
-      return vastVcf;
+      _kirjaaOmaTaktinenSiirto(lauta, valittuSiirto, omaMerkki);
+      if (kirjaaLokiin) {
+        PeliLoki.kirjaa(
+          'SIIRTO',
+          'Se-TÄ -> (${valittuSiirto.x},${valittuSiirto.y}) [Suora 5 / pakkoesto]',
+        );
+      }
+      return valittuSiirto;
     }
 
-    // 5. Syvempi 3 siirron Alpha-Beta -tarkistus top-6 ehdokkaalle
-    final int tutkittavat = min(6, ehdokkaat.length);
+    if (kaytaVcf) {
+      final Point<int>? omaVcf = _etsiVcfVoitto(lauta, omaMerkki, vastustaja, 8);
+      if (omaVcf != null) {
+        _kirjaaOmaTaktinenSiirto(lauta, omaVcf, omaMerkki);
+        if (kirjaaLokiin) {
+          PeliLoki.kirjaa(
+            'SIIRTO',
+            'Se-TÄ -> (${omaVcf.x},${omaVcf.y}) [VCF-voitto]',
+          );
+        }
+        return omaVcf;
+      }
+    }
+
+    final double omaSuoraUhka = _arvioiSuunnatJaHypyt(
+      lauta,
+      ehdokkaat.first.piste.x,
+      ehdokkaat.first.piste.y,
+      omaMerkki,
+      aktiivisetPainot['hyppyKerroin']!,
+    );
+    final double vastSuoraUhka = _arvioiSuunnatJaHypyt(
+      lauta,
+      ehdokkaat.first.piste.x,
+      ehdokkaat.first.piste.y,
+      vastustaja,
+      aktiivisetPainot['hyppyKerroin']!,
+    );
+    if (omaSuoraUhka >= 19000.0 || vastSuoraUhka >= 19000.0) {
+      valittuSiirto = ehdokkaat.first.piste;
+      _kirjaaOmaTaktinenSiirto(lauta, valittuSiirto, omaMerkki);
+      if (kirjaaLokiin) {
+        PeliLoki.kirjaa(
+          'SIIRTO',
+          'Se-TÄ -> (${valittuSiirto.x},${valittuSiirto.y}) [Avoin 4 / torjunta]',
+        );
+      }
+      return valittuSiirto;
+    }
+
+
+    if (kaytaVcf) {
+      final Point<int>? vastVcf = _etsiVcfVoitto(lauta, vastustaja, omaMerkki, 6);
+      if (vastVcf != null) {
+        lauta[vastVcf.x][vastVcf.y] = omaMerkki;
+        final bool suoraEstoToimii =
+            _etsiVcfVoitto(lauta, vastustaja, omaMerkki, 6) == null;
+        lauta[vastVcf.x][vastVcf.y] = '';
+
+        if (suoraEstoToimii) {
+          _kirjaaOmaTaktinenSiirto(lauta, vastVcf, omaMerkki);
+          if (kirjaaLokiin) {
+            PeliLoki.kirjaa(
+              'TORJUNTA',
+              'Se-TÄ -> (${vastVcf.x},${vastVcf.y}) [Esti vastustajan VCF]',
+            );
+          }
+          return vastVcf;
+        }
+
+        final int estoTutkittavat = min(8, ehdokkaat.length);
+        for (int i = 0; i < estoTutkittavat; i++) {
+          final Point<int> ehdokas = ehdokkaat[i].piste;
+          lauta[ehdokas.x][ehdokas.y] = omaMerkki;
+          final bool katkaisee =
+              _etsiVcfVoitto(lauta, vastustaja, omaMerkki, 6) == null;
+          lauta[ehdokas.x][ehdokas.y] = '';
+          if (katkaisee) {
+            _kirjaaOmaTaktinenSiirto(lauta, ehdokas, omaMerkki);
+            if (kirjaaLokiin) {
+              PeliLoki.kirjaa(
+                'TORJUNTA',
+                'Se-TÄ -> (${ehdokas.x},${ehdokas.y}) [Vastahyökkäys katkaisi VCF:n]',
+              );
+            }
+            return ehdokas;
+          }
+        }
+        _kirjaaOmaTaktinenSiirto(lauta, vastVcf, omaMerkki);
+        if (kirjaaLokiin) {
+          PeliLoki.kirjaa(
+            'TORJUNTA',
+            'Se-TÄ -> (${vastVcf.x},${vastVcf.y}) [VCF-hätätorjunta]',
+          );
+        }
+        return vastVcf;
+      }
+    }
+
+    if (!kaytaAlphaBeta) {
+      valittuSiirto = ehdokkaat.first.piste;
+      if (onOpetus && ehdokkaat.length >= 2 && ehdokkaat.first.arvo > 0) {
+        final double r = _satunnainen.nextDouble();
+        if (r < 0.25 && ehdokkaat[1].arvo > ehdokkaat.first.arvo * 0.75) {
+          valittuSiirto = ehdokkaat[1].piste;
+        } else if (ehdokkaat.length >= 3 &&
+            r < 0.35 &&
+            ehdokkaat[2].arvo > ehdokkaat.first.arvo * 0.68) {
+          valittuSiirto = ehdokkaat[2].piste;
+        }
+      }
+      _kirjaaOmaTaktinenSiirto(lauta, valittuSiirto, omaMerkki);
+      return valittuSiirto;
+    }
+
+    final bool onLoppupeli = siirtojaLaudalla >= 175;
+    final int tutkittavat = min(onLoppupeli ? 10 : 6, ehdokkaat.length);
     final List<({Point<int> piste, double arvo})> arvioidut = [];
     double parasAlpha = -double.infinity;
 
@@ -438,22 +754,46 @@ class SeTaTekoaly {
 
     arvioidut.sort((a, b) => b.arvo.compareTo(a.arvo));
 
+    valittuSiirto = arvioidut.first.piste;
+
     if (onOpetus && arvioidut.length >= 2 && arvioidut.first.arvo > 0) {
       final double r = _satunnainen.nextDouble();
-      if (r < 0.20 && arvioidut[1].arvo > arvioidut.first.arvo * 0.78) {
-        return arvioidut[1].piste;
-      }
-      if (arvioidut.length >= 3 &&
-          r < 0.25 &&
-          arvioidut[2].arvo > arvioidut.first.arvo * 0.72) {
-        return arvioidut[2].piste;
+      final double virheRaja1 = kaytaVcf ? 0.20 : 0.42;
+      final double virheRaja2 = kaytaVcf ? 0.25 : 0.58;
+      if (r < virheRaja1 && arvioidut[1].arvo > arvioidut.first.arvo * 0.60) {
+        valittuSiirto = arvioidut[1].piste;
+      } else if (arvioidut.length >= 3 &&
+          r < virheRaja2 &&
+          arvioidut[2].arvo > arvioidut.first.arvo * 0.50) {
+        valittuSiirto = arvioidut[2].piste;
       }
     }
 
-    return arvioidut.first.piste;
+
+    _kirjaaOmaTaktinenSiirto(lauta, valittuSiirto, omaMerkki);
+    if (kirjaaLokiin) {
+      PeliLoki.kirjaa(
+        'SIIRTO',
+        'Se-TÄ -> (${valittuSiirto.x},${valittuSiirto.y}) '
+            '[AlphaBeta: ${arvioidut.first.arvo.toStringAsFixed(0)} | Profiili: ${_aktiivinenTyyppi.nimi}]',
+      );
+    }
+    return valittuSiirto;
   }
 
-  /// 3 siirron taktinen polku: Oma siirto (tehty) -> Vastustajan paras vastaus -> Oma jatko
+  void _kirjaaOmaTaktinenSiirto(
+    List<List<String>> lauta,
+    Point<int> siirto,
+    String omaMerkki,
+  ) {
+    if (_laskeUhatRuudussa(lauta, siirto.x, siirto.y, omaMerkki) >= 2) {
+      _omatKaksoisuhat++;
+    }
+    if (_onkoHyppyUhkaRuudussa(lauta, siirto.x, siirto.y, omaMerkki)) {
+      _omatHyppyUhat++;
+    }
+  }
+
   double _alphaBeta3Siirtoa(
     List<List<String>> lauta,
     String omaMerkki,
@@ -463,9 +803,12 @@ class SeTaTekoaly {
     Map<String, double> aktiivisetPainot,
   ) {
     final List<({Point<int> piste, double arvo})> vastEhdokkaat = [];
+    int tyhjia = 0;
+
     for (int r = 0; r < koko; r++) {
       for (int s = 0; s < koko; s++) {
         if (lauta[r][s] != '') continue;
+        tyhjia++;
         if (!_onkoNaapureita(lauta, r, s, 2)) continue;
         final double uhka = _arvioiRuutuKokonaisuus(
           lauta,
@@ -479,13 +822,20 @@ class SeTaTekoaly {
       }
     }
 
-    if (vastEhdokkaat.isEmpty) return omaPerusArvo;
+    if (vastEhdokkaat.isEmpty) {
+      if (tyhjia == 0) {
+        final int omatNeloset = _laskeKokoLaudanNeloset(lauta, omaMerkki);
+        final int vastNeloset = _laskeKokoLaudanNeloset(lauta, vastustaja);
+        return omaPerusArvo + (omatNeloset - vastNeloset) * 4000.0;
+      }
+      return omaPerusArvo;
+    }
     vastEhdokkaat.sort((a, b) => b.arvo.compareTo(a.arvo));
 
     if (vastEhdokkaat.first.arvo >= 90000.0) return -95000.0;
     if (vastEhdokkaat.first.arvo >= 18000.0) return omaPerusArvo - 45000.0;
 
-    final int vastTutkittavat = min(3, vastEhdokkaat.length);
+    final int vastTutkittavat = min(tyhjia <= 50 ? 5 : 3, vastEhdokkaat.length);
     double huonoinTulos = double.infinity;
 
     for (int j = 0; j < vastTutkittavat; j++) {
@@ -497,22 +847,31 @@ class SeTaTekoaly {
         for (int s = 0; s < koko; s++) {
           if (lauta[r][s] != '') continue;
           if (!_onkoNaapureita(lauta, r, s, 2)) continue;
-          final double jatko = _arvioiSuunnatJaHypyt(
+          final double jatko = _arvioiRuutuKokonaisuus(
             lauta,
             r,
             s,
             omaMerkki,
-            aktiivisetPainot['hyppyKerroin']!,
+            vastustaja,
+            aktiivisetPainot,
           );
           if (jatko > omaJatkoMax) omaJatkoMax = jatko;
         }
       }
 
+      double nelosEroBonus = 0.0;
+      if (tyhjia <= 55) {
+        final int omatNeloset = _laskeKokoLaudanNeloset(lauta, omaMerkki);
+        final int vastNeloset = _laskeKokoLaudanNeloset(lauta, vastustaja);
+        nelosEroBonus = (omatNeloset - vastNeloset) * 2600.0;
+      }
+
       lauta[vSiirto.piste.x][vSiirto.piste.y] = '';
-
       final double tilanneArvo =
-          omaPerusArvo - (vSiirto.arvo * 0.48) + (omaJatkoMax * 0.30);
-
+          omaPerusArvo -
+          (vSiirto.arvo * 0.72) +
+          (omaJatkoMax * 0.32) +
+          nelosEroBonus;
       if (tilanneArvo < huonoinTulos) {
         huonoinTulos = tilanneArvo;
       }
@@ -520,11 +879,36 @@ class SeTaTekoaly {
         break;
       }
     }
-
     return huonoinTulos;
   }
 
-  /// Etsii pakottavan 4:n suorien voittoketjun (VCF) annettuun syvyyteen asti
+  int _laskeKokoLaudanNeloset(List<List<String>> lauta, String merkki) {
+    int lukumaara = 0;
+    for (int r = 0; r < koko; r++) {
+      for (int s = 0; s < koko; s++) {
+        if (lauta[r][s] != merkki) continue;
+        for (final suunta in suunnat) {
+          final int dr = suunta.x;
+          final int ds = suunta.y;
+          final int edR = r - dr;
+          final int edS = s - ds;
+          if (_onLaudalla(edR, edS) && lauta[edR][edS] == merkki) continue;
+          int pituus = 0;
+          int nr = r;
+          int ns = s;
+          while (_onLaudalla(nr, ns) && lauta[nr][ns] == merkki) {
+            pituus++;
+            nr += dr;
+            ns += ds;
+          }
+          if (pituus >= 4) lukumaara++;
+        }
+      }
+    }
+    return lukumaara;
+  }
+
+
   Point<int>? _etsiVcfVoitto(
     List<List<String>> lauta,
     String hyokkaaja,
@@ -532,12 +916,10 @@ class SeTaTekoaly {
     int syvyys,
   ) {
     if (syvyys <= 0) return null;
-
     for (int r = 0; r < koko; r++) {
       for (int s = 0; s < koko; s++) {
         if (lauta[r][s] != '') continue;
         if (!_onkoNaapureita(lauta, r, s, 2)) continue;
-
         final double hyokArvo = _arvioiSuunnatJaHypyt(
           lauta,
           r,
@@ -545,18 +927,15 @@ class SeTaTekoaly {
           hyokkaaja,
           1.0,
         );
-
         if (hyokArvo >= 19000.0) {
           return Point<int>(r, s);
         }
-
         if (hyokArvo >= 4200.0 && syvyys > 1) {
           lauta[r][s] = hyokkaaja;
           final Point<int>? pakkoTorjunta = _etsiPakkoTorjunta(
             lauta,
             hyokkaaja,
           );
-
           if (pakkoTorjunta != null) {
             final double puolVoitto = _arvioiSuunnatJaHypyt(
               lauta,
@@ -565,7 +944,6 @@ class SeTaTekoaly {
               puolustaja,
               1.0,
             );
-
             if (puolVoitto < 90000.0) {
               lauta[pakkoTorjunta.x][pakkoTorjunta.y] = puolustaja;
               final Point<int>? jatko = _etsiVcfVoitto(
@@ -575,7 +953,6 @@ class SeTaTekoaly {
                 syvyys - 1,
               );
               lauta[pakkoTorjunta.x][pakkoTorjunta.y] = '';
-
               if (jatko != null) {
                 lauta[r][s] = '';
                 return Point<int>(r, s);
@@ -592,7 +969,6 @@ class SeTaTekoaly {
   Point<int>? _etsiPakkoTorjunta(List<List<String>> lauta, String hyokkaaja) {
     Point<int>? torjunta;
     int uhkaRuudut = 0;
-
     for (int r = 0; r < koko; r++) {
       for (int s = 0; s < koko; s++) {
         if (lauta[r][s] != '') continue;
@@ -622,25 +998,47 @@ class SeTaTekoaly {
     final double puolustus =
         _arvioiSuunnatJaHypyt(lauta, r, s, vastustaja, hyppyK) *
         painot['puolustusKerroin']!;
-
     final int omatUhat = _laskeUhatRuudussa(lauta, r, s, omaMerkki);
     final int vastUhat = _laskeUhatRuudussa(lauta, r, s, vastustaja);
     double kaksoisuhka = 0.0;
-    if (omatUhat >= 2) kaksoisuhka += 3500.0 * painot['kaksoisuhkaBonus']!;
+    if (omatUhat >= 2) kaksoisuhka += 4100.0 * painot['kaksoisuhkaBonus']!;
     if (vastUhat >= 2) kaksoisuhka += 3300.0 * painot['kaksoisuhkaBonus']!;
-
     final etaisyys = (r - koko ~/ 2).abs() + (s - koko ~/ 2).abs();
     final double keskusta =
         max(0, (14 - etaisyys) * 14.0) * painot['keskustaKerroin']!;
 
-    return hyokkays + puolustus + kaksoisuhka + keskusta;
+    double loppupeliNeloset = 0.0;
+    int merkkejaLaudalla = 0;
+    for (int rr = 0; rr < koko; rr++) {
+      for (int ss = 0; ss < koko; ss++) {
+        if (lauta[rr][ss] != '') merkkejaLaudalla++;
+      }
+    }
+    if (merkkejaLaudalla >= 125) {
+      final double omaKerroin = merkkejaLaudalla >= 165 ? 1900.0 : 950.0;
+      final double vastKerroin = merkkejaLaudalla >= 165 ? 1750.0 : 850.0;
+      final int omatUudet = _laskeUudetNeljanSuorat(lauta, r, s, omaMerkki);
+      final int vastUudet = _laskeUudetNeljanSuorat(lauta, r, s, vastustaja);
+      loppupeliNeloset += omatUudet * omaKerroin;
+      loppupeliNeloset += vastUudet * vastKerroin;
+    }
+
+
+    return hyokkays + puolustus + kaksoisuhka + keskusta + loppupeliNeloset;
   }
+
 
   void opiErasta(
     SeTaMuisti muisti, {
     required int tulos,
     double oppimisPaino = 1.0,
+    bool kirjaaLokiin = true,
   }) {
+    final VastustajaTyyppi kohdeProfiili = _aktiivinenTyyppi;
+    muisti.viimeisinVastustajaTyyppi = kohdeProfiili;
+    final Map<String, double> profiiliKartta = muisti.haeProfiilinPainot(
+      kohdeProfiili,
+    );
     muisti.pelatutErat++;
     if (tulos > 0) {
       muisti.voitot++;
@@ -650,102 +1048,138 @@ class SeTaTekoaly {
       muisti.tasapelit++;
       final int nelostenEro = _omatNeljanSuorat - _vastustajanNeljanSuorat;
       if (nelostenEro > 0 && _kokeiltavatPainot.isNotEmpty) {
-        // Hallittu tasapeli (enemmän 4:n suoria) -> vahvistetaan kokeiltuja painoja kevyesti
         final double oppimisNopeus = 0.06 * oppimisPaino;
-        muisti.painot.forEach((key, vanhaArvo) {
+        profiiliKartta.forEach((key, vanhaArvo) {
           final kokeiltuArvo = _kokeiltavatPainot[key] ?? vanhaArvo;
           final ero = kokeiltuArvo - vanhaArvo;
-          muisti.painot[key] = (vanhaArvo + (ero * oppimisNopeus)).clamp(
+          final double ylaRaja = key == 'keskustaKerroin'
+              ? SeTaMuisti.maxKeskustaKerroin
+              : SeTaMuisti.maxKerroin;
+          profiiliKartta[key] = (vanhaArvo + (ero * oppimisNopeus)).clamp(
             SeTaMuisti.minKerroin,
-            SeTaMuisti.maxKerroin,
+            ylaRaja,
           );
         });
       } else if (nelostenEro < 0) {
-        // Vastustaja painosti useammalla 4:n suoralla -> vahvistetaan hieman puolustusta
-        muisti.painot['puolustusKerroin'] =
-            (muisti.painot['puolustusKerroin']! + 0.01 * oppimisPaino).clamp(
+        profiiliKartta['puolustusKerroin'] =
+            (profiiliKartta['puolustusKerroin']! + 0.01 * oppimisPaino).clamp(
               SeTaMuisti.minKerroin,
               SeTaMuisti.maxKerroin,
             );
       }
     }
+    muisti.viimeisetTulokset.add(tulos);
+    if (muisti.viimeisetTulokset.length > 50) {
+      muisti.viimeisetTulokset.removeAt(0);
+    }
+    if (tulos > 0 && _kokeiltavatPainot.isNotEmpty) {
+      final double oppimisNopeus = 0.15 * oppimisPaino;
+      profiiliKartta.forEach((key, vanhaArvo) {
+        final kokeiltuArvo = _kokeiltavatPainot[key] ?? vanhaArvo;
+        final ero = kokeiltuArvo - vanhaArvo;
+        final double ylaRaja = key == 'keskustaKerroin'
+            ? SeTaMuisti.maxKeskustaKerroin
+            : SeTaMuisti.maxKerroin;
+        profiiliKartta[key] = (vanhaArvo + (ero * oppimisNopeus)).clamp(
+          SeTaMuisti.minKerroin,
+          ylaRaja,
+        );
+      });
+      if (_omatKaksoisuhat >= 1) {
+        profiiliKartta['kaksoisuhkaBonus'] =
+            (profiiliKartta['kaksoisuhkaBonus']! + 0.015 * oppimisPaino).clamp(
+              SeTaMuisti.minKerroin,
+              SeTaMuisti.maxKerroin,
+            );
+      }
+      if (_omatHyppyUhat >= 1) {
+        profiiliKartta['hyppyKerroin'] =
+            (profiiliKartta['hyppyKerroin']! + 0.015 * oppimisPaino).clamp(
+              SeTaMuisti.minKerroin,
+              SeTaMuisti.maxKerroin,
+            );
+      }
+    } else if (tulos < 0 && _vastustajanSiirrotYhteensa > 0) {
+      final double kerroin = oppimisPaino;
+      if (_vastustajanKaksoisuhat >= 1 || _vastustajanSiirrotYhteensa >= 12) {
+        profiiliKartta['kaksoisuhkaBonus'] =
+            (profiiliKartta['kaksoisuhkaBonus']! + 0.025 * kerroin).clamp(
+              SeTaMuisti.minKerroin,
+              SeTaMuisti.maxKerroin,
+            );
+        profiiliKartta['hyppyKerroin'] =
+            (profiiliKartta['hyppyKerroin']! + 0.025 * kerroin).clamp(
+              SeTaMuisti.minKerroin,
+              SeTaMuisti.maxKerroin,
+            );
+      }
+      if (_vastustajanSiirrotYhteensa < 12 &&
+          _vastustajanKeskustaSiirrot / _vastustajanSiirrotYhteensa > 0.45) {
+        profiiliKartta['keskustaKerroin'] =
+            (profiiliKartta['keskustaKerroin']! + 0.015 * kerroin).clamp(
+              SeTaMuisti.minKerroin,
+              SeTaMuisti.maxKeskustaKerroin,
+            );
+      }
+      if (profiiliKartta['puolustusKerroin']! <=
+          profiiliKartta['hyokkaysKerroin']!) {
+        profiiliKartta['puolustusKerroin'] =
+            (profiiliKartta['puolustusKerroin']! + 0.02 * kerroin).clamp(
+              SeTaMuisti.minKerroin,
+              SeTaMuisti.maxKerroin,
+            );
+      } else {
+        profiiliKartta['hyokkaysKerroin'] =
+            (profiiliKartta['hyokkaysKerroin']! + 0.02 * kerroin).clamp(
+              SeTaMuisti.minKerroin,
+              SeTaMuisti.maxKerroin,
+            );
+      }
+    }
+    _normalisoiPainot(profiiliKartta);
+    if (muisti.viimeisetTulokset.length >= 30 &&
+        muisti.tappioProsentti <= 30.0) {
+      if (muisti.nykyinenTaso == 0) {
+        muisti.nykyinenTaso = 5;
+        muisti.viimeisetTulokset.clear();
+      } else if (muisti.nykyinenTaso == 5) {
+        muisti.nykyinenTaso = 3;
+        muisti.viimeisetTulokset.clear();
+      }
+    }
+    _kokeiltavatPainot = {};
+    if (kirjaaLokiin) {
+      PeliLoki.kirjaa(
+        'OPETUS',
+        'Tulos: $tulos • Profiili: ${kohdeProfiili.nimi} • '
+            'H:${profiiliKartta['hyokkaysKerroin']!.toStringAsFixed(2)} '
+            'P:${profiiliKartta['puolustusKerroin']!.toStringAsFixed(2)} '
+            'K:${profiiliKartta['kaksoisuhkaBonus']!.toStringAsFixed(2)} '
+            'Hy:${profiiliKartta['hyppyKerroin']!.toStringAsFixed(2)}',
+      );
+    }
+  }
 
-muisti.viimeisetTulokset.add(tulos);
-if (muisti.viimeisetTulokset.length > 50) {
-muisti.viimeisetTulokset.removeAt(0);
-}
-if (tulos > 0 && _kokeiltavatPainot.isNotEmpty) {
-final double oppimisNopeus = 0.15 * oppimisPaino;
-muisti.painot.forEach((key, vanhaArvo) {
-final kokeiltuArvo = _kokeiltavatPainot[key] ?? vanhaArvo;
-final ero = kokeiltuArvo - vanhaArvo;
-muisti.painot[key] = (vanhaArvo + (ero * oppimisNopeus)).clamp(
-SeTaMuisti.minKerroin,
-SeTaMuisti.maxKerroin,
-);
-});
-} else if (tulos < 0 && _vastustajanSiirrotYhteensa > 0) {
-final double kerroin = oppimisPaino;
-if (_vastustajanKaksoisuhat >= 2) {
-muisti.painot['kaksoisuhkaBonus'] =
-(muisti.painot['kaksoisuhkaBonus']! + 0.025 * kerroin).clamp(
-SeTaMuisti.minKerroin,
-SeTaMuisti.maxKerroin,
-);
-muisti.painot['hyppyKerroin'] =
-(muisti.painot['hyppyKerroin']! + 0.02 * kerroin).clamp(
-SeTaMuisti.minKerroin,
-SeTaMuisti.maxKerroin,
-);
-}
-if (_vastustajanKeskustaSiirrot / _vastustajanSiirrotYhteensa > 0.45) {
-muisti.painot['keskustaKerroin'] =
-(muisti.painot['keskustaKerroin']! + 0.02 * kerroin).clamp(
-SeTaMuisti.minKerroin,
-SeTaMuisti.maxKerroin,
-);
-}
-if (muisti.painot['puolustusKerroin']! <=
-muisti.painot['hyokkaysKerroin']!) {
-muisti.painot['puolustusKerroin'] =
-(muisti.painot['puolustusKerroin']! + 0.02 * kerroin).clamp(
-SeTaMuisti.minKerroin,
-SeTaMuisti.maxKerroin,
-);
-} else {
-muisti.painot['hyokkaysKerroin'] =
-(muisti.painot['hyokkaysKerroin']! + 0.02 * kerroin).clamp(
-SeTaMuisti.minKerroin,
-SeTaMuisti.maxKerroin,
-);
-}
-}
-_normalisoiPainot(muisti.painot);
-if (muisti.viimeisetTulokset.length >= 30 &&
-muisti.tappioProsentti <= 30.0) {
-if (muisti.nykyinenTaso == 0) {
-muisti.nykyinenTaso = 5;
-muisti.viimeisetTulokset.clear();
-} else if (muisti.nykyinenTaso == 5) {
-muisti.nykyinenTaso = 3;
-muisti.viimeisetTulokset.clear();
-}
-}
-_kokeiltavatPainot = {};
-}
-void _normalisoiPainot(Map<String, double> painot) {
-if (painot.isEmpty) return;
-final double summa = painot.values.fold(0.0, (a, b) => a + b);
-final double nykyinenKa = summa / painot.length;
-if (nykyinenKa <= 0) return;
-final double suhde = SeTaMuisti.tavoiteKeskiarvo / nykyinenKa;
-painot.updateAll(
-(key, val) => (val * suhde).clamp(
-SeTaMuisti.minKerroin,
-SeTaMuisti.maxKerroin,
-),
-);
-}
+  void _normalisoiPainot(Map<String, double> painot) {
+    if (painot.isEmpty) return;
+    final double summa = painot.values.fold(0.0, (a, b) => a + b);
+    final double nykyinenKa = summa / painot.length;
+    if (nykyinenKa <= 0) return;
+    final double suhde = SeTaMuisti.tavoiteKeskiarvo / nykyinenKa;
+    painot.updateAll((key, val) {
+      final double alaRaja =
+          (key == 'hyokkaysKerroin' || key == 'puolustusKerroin')
+          ? 1.42
+          : SeTaMuisti.minKerroin;
+      final double ylaRaja = switch (key) {
+        'keskustaKerroin' => SeTaMuisti.maxKeskustaKerroin,
+        'hyppyKerroin' || 'kaksoisuhkaBonus' => 1.35,
+        _ => SeTaMuisti.maxKerroin,
+      };
+      return (val * suhde).clamp(alaRaja, ylaRaja);
+    });
+  }
+
   double _arvioiSuunnatJaHypyt(
     List<List<String>> lauta,
     int rivi,
@@ -755,8 +1189,8 @@ SeTaMuisti.maxKerroin,
   ) {
     double pisteet = 0.0;
     for (final suunta in suunnat) {
-      final int dr = suunta.x.toInt();
-      final int ds = suunta.y.toInt();
+      final int dr = suunta.x;
+      final int ds = suunta.y;
       int maara = 1;
       int avoimet = 0;
       int r = rivi + dr;
@@ -800,9 +1234,9 @@ SeTaMuisti.maxKerroin,
       if (maara >= 5) {
         pisteet += 100000.0;
       } else if (maara == 4) {
-        pisteet += (avoimet == 2) ? 20000.0 : (avoimet == 1 ? 4500.0 : 0.0);
+        pisteet += (avoimet == 2) ? 20000.0 : (avoimet == 1 ? 4500.0 : 520.0);
       } else if (maara == 3) {
-        pisteet += (avoimet == 2) ? 2200.0 : (avoimet == 1 ? 420.0 : 0.0);
+        pisteet += (avoimet == 2) ? 2850.0 : (avoimet == 1 ? 450.0 : 0.0);
       } else if (maara == 2) {
         pisteet += (avoimet == 2) ? 220.0 : (avoimet == 1 ? 40.0 : 0.0);
       } else {
@@ -829,8 +1263,8 @@ SeTaMuisti.maxKerroin,
   ) {
     int uhat = 0;
     for (final suunta in suunnat) {
-      final int dr = suunta.x.toInt();
-      final int ds = suunta.y.toInt();
+      final int dr = suunta.x;
+      final int ds = suunta.y;
       int maara = 1;
       int avoimet = 0;
       int r = rivi + dr;
@@ -856,6 +1290,60 @@ SeTaMuisti.maxKerroin,
     return uhat;
   }
 
+  bool _onkoHyppyUhkaRuudussa(
+    List<List<String>> lauta,
+    int rivi,
+    int sarake,
+    String merkki,
+  ) {
+    for (final suunta in suunnat) {
+      final int dr = suunta.x;
+      final int ds = suunta.y;
+      int maara = 1;
+      int r = rivi + dr;
+      int s = sarake + ds;
+      while (_onLaudalla(r, s) && lauta[r][s] == merkki) {
+        maara++;
+        r += dr;
+        s += ds;
+      }
+      final bool etuAuki = _onLaudalla(r, s) && lauta[r][s] == '';
+      int etuHyppy = 0;
+      if (etuAuki) {
+        int hr = r + dr;
+        int hs = s + ds;
+        while (_onLaudalla(hr, hs) && lauta[hr][hs] == merkki) {
+          etuHyppy++;
+          hr += dr;
+          hs += ds;
+        }
+      }
+      r = rivi - dr;
+      s = sarake - ds;
+      while (_onLaudalla(r, s) && lauta[r][s] == merkki) {
+        maara++;
+        r -= dr;
+        s -= ds;
+      }
+      final bool takaAuki = _onLaudalla(r, s) && lauta[r][s] == '';
+      int takaHyppy = 0;
+      if (takaAuki) {
+        int hr = r - dr;
+        int hs = s - ds;
+        while (_onLaudalla(hr, hs) && lauta[hr][hs] == merkki) {
+          takaHyppy++;
+          hr -= dr;
+          hs -= ds;
+        }
+      }
+      final int parasHyppy = max(etuHyppy, takaHyppy);
+      if (parasHyppy > 0 && maara + parasHyppy >= 3) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   bool _onkoNaapureita(
     List<List<String>> lauta,
     int rivi,
@@ -871,17 +1359,17 @@ SeTaMuisti.maxKerroin,
     }
     return false;
   }
- void kirjaaSiirronNeljanSuorat(
+
+  void kirjaaSiirronNeljanSuorat(
     List<List<String>> lauta,
     Point<int> siirto,
     String merkki, {
     required bool onOma,
   }) {
     for (final suunta in suunnat) {
-      final int dr = suunta.x.toInt();
-      final int ds = suunta.y.toInt();
+      final int dr = suunta.x;
+      final int ds = suunta.y;
       int maara = 1;
- 
       int r = siirto.x + dr;
       int s = siirto.y + ds;
       while (_onLaudalla(r, s) && lauta[r][s] == merkki) {
@@ -889,7 +1377,6 @@ SeTaMuisti.maxKerroin,
         r += dr;
         s += ds;
       }
-
       r = siirto.x - dr;
       s = siirto.y - ds;
       while (_onLaudalla(r, s) && lauta[r][s] == merkki) {
@@ -897,7 +1384,6 @@ SeTaMuisti.maxKerroin,
         r -= dr;
         s -= ds;
       }
-
       if (maara == 4) {
         if (onOma) {
           _omatNeljanSuorat++;
@@ -907,6 +1393,45 @@ SeTaMuisti.maxKerroin,
       }
     }
   }
+
+  int _laskeUudetNeljanSuorat(
+    List<List<String>> lauta,
+    int rivi,
+    int sarake,
+    String merkki,
+  ) {
+    int uudetNeloset = 0;
+    for (final suunta in suunnat) {
+      final int dr = suunta.x;
+      final int ds = suunta.y;
+
+      int etu = 0;
+      int r = rivi + dr;
+      int s = sarake + ds;
+      while (_onLaudalla(r, s) && lauta[r][s] == merkki) {
+        etu++;
+        r += dr;
+        s += ds;
+      }
+
+      int taka = 0;
+      r = rivi - dr;
+      s = sarake - ds;
+      while (_onLaudalla(r, s) && lauta[r][s] == merkki) {
+        taka++;
+        r -= dr;
+        s -= ds;
+      }
+
+      final int yhteensa = 1 + etu + taka;
+      // Uusi 4:n suora syntyy vain, jos kumpikaan puoli ei ollut jo >= 4
+      if (yhteensa >= 4 && etu < 4 && taka < 4) {
+        uudetNeloset++;
+      }
+    }
+    return uudetNeloset;
+  }
+
 
   bool _onLaudalla(int r, int s) => r >= 0 && r < koko && s >= 0 && s < koko;
 }

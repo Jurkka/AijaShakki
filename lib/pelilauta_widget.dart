@@ -12,7 +12,9 @@ class PelilautaWidget extends StatefulWidget {
   final Point<int>? viimeisinSiirto;
   final bool estetty;
   final bool automaattiZoomPaalla;
+  final bool koordinaatitPaalla;
   final VoidCallback? onVaihdaAutomaattiZoom;
+  final VoidCallback? onVaihdaKoordinaatit;
   final void Function(int rivi, int sarake) onValitseRuutu;
   final VoidCallback onZoomNappiPainettu;
   final VoidCallback? onZoomMuuttui;
@@ -26,7 +28,9 @@ class PelilautaWidget extends StatefulWidget {
     required this.viimeisinSiirto,
     required this.estetty,
     this.automaattiZoomPaalla = true,
+    this.koordinaatitPaalla = false,
     this.onVaihdaAutomaattiZoom,
+    this.onVaihdaKoordinaatit,
     required this.onValitseRuutu,
     required this.onZoomNappiPainettu,
     this.onZoomMuuttui,
@@ -51,6 +55,7 @@ class PelilautaWidgetState extends State<PelilautaWidget>
   bool _monikosketusKaynnissa = false;
 
   int get _koko => widget.lauta.length;
+  double get _koordReuna => widget.koordinaatitPaalla ? 18.0 : 0.0;
 
   @override
   void initState() {
@@ -88,7 +93,6 @@ class PelilautaWidgetState extends State<PelilautaWidget>
       });
     }
   }
-
 
   @override
   void dispose() {
@@ -192,11 +196,11 @@ class PelilautaWidgetState extends State<PelilautaWidget>
         ? (minS + maxS) / 2.0
         : (_koko - 1) / 2.0;
 
-    final double sisusKoko = _viimeisinLautaKoko - 12.0;
+    final double sisusKoko = _viimeisinLautaKoko - 12.0 - _koordReuna;
     final double ruutuKoko = sisusKoko / _koko;
 
-    final double kohdeX = 6.0 + (keskiSarake + 0.5) * ruutuKoko;
-    final double kohdeY = 6.0 + (keskiRivi + 0.5) * ruutuKoko;
+    final double kohdeX = 6.0 + _koordReuna + (keskiSarake + 0.5) * ruutuKoko;
+    final double kohdeY = 6.0 + _koordReuna + (keskiRivi + 0.5) * ruutuKoko;
     final double ruudunKeskus = _viimeisinLautaKoko / 2.0;
 
     final double minSiirto = _viimeisinLautaKoko * (1.0 - skaala);
@@ -215,9 +219,9 @@ class PelilautaWidgetState extends State<PelilautaWidget>
         ? MatrixUtils.transformPoint(kaanteinen, paikallinen)
         : paikallinen;
 
-    final sisusKoko = lautaKoko - 12.0;
-    final dx = sisainen.dx - 6.0;
-    final dy = sisainen.dy - 6.0;
+    final sisusKoko = lautaKoko - 12.0 - _koordReuna;
+    final dx = sisainen.dx - 6.0 - _koordReuna;
+    final dy = sisainen.dy - 6.0 - _koordReuna;
 
     if (0 > dx || 0 > dy || dx >= sisusKoko || dy >= sisusKoko) return null;
 
@@ -310,6 +314,42 @@ class PelilautaWidgetState extends State<PelilautaWidget>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (widget.onVaihdaKoordinaatit != null)
+            Tooltip(
+              message: widget.koordinaatitPaalla
+                  ? 'Piilota koordinaatit (A–O, 1–15)'
+                  : 'Näytä koordinaatit (A–O, 1–15)',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: () {
+                  widget.onZoomNappiPainettu();
+                  widget.onVaihdaKoordinaatit!();
+                },
+                child: Container(
+                  margin: const EdgeInsets.only(left: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: widget.koordinaatitPaalla
+                        ? Colors.indigo
+                        : Colors.grey.shade200,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    'A1',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                      color: widget.koordinaatitPaalla
+                          ? Colors.white
+                          : Colors.black54,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (widget.onVaihdaAutomaattiZoom != null)
             Tooltip(
               message: widget.automaattiZoomPaalla
@@ -322,7 +362,7 @@ class PelilautaWidgetState extends State<PelilautaWidget>
                   widget.onVaihdaAutomaattiZoom!();
                 },
                 child: Container(
-                  margin: const EdgeInsets.only(left: 6),
+                  margin: const EdgeInsets.only(left: 5),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
                     vertical: 4,
@@ -377,6 +417,85 @@ class PelilautaWidgetState extends State<PelilautaWidget>
           ),
         ],
       ),
+    );
+  }
+
+  Widget _rakennaRuudukko() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.indigo.shade100.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.indigo.shade400, width: 3.0),
+      ),
+      padding: const EdgeInsets.all(2.0),
+      child: GridView.builder(
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: _koko,
+          crossAxisSpacing: 2,
+          mainAxisSpacing: 2,
+        ),
+        itemCount: _koko * _koko,
+        itemBuilder: (context, indeksi) {
+          return _rakennaRuutu(indeksi ~/ _koko, indeksi % _koko);
+        },
+      ),
+    );
+  }
+
+  Widget _rakennaLautaKoordinaateilla() {
+    if (!widget.koordinaatitPaalla) {
+      return _rakennaRuudukko();
+    }
+    const tekstiTyyli = TextStyle(
+      fontSize: 9.5,
+      fontWeight: FontWeight.bold,
+      color: Colors.indigo,
+    );
+    return Column(
+      children: [
+        SizedBox(
+          height: 18,
+          child: Row(
+            children: [
+              const SizedBox(width: 18),
+              ...List.generate(_koko, (s) {
+                final kirjain = String.fromCharCode(65 + s);
+                return Expanded(
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(kirjain, style: tekstiTyyli),
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Row(
+            children: [
+              SizedBox(
+                width: 18,
+                child: Column(
+                  children: List.generate(_koko, (r) {
+                    return Expanded(
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('${r + 1}', style: tekstiTyyli),
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              ),
+              Expanded(child: _rakennaRuudukko()),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -477,33 +596,7 @@ class PelilautaWidgetState extends State<PelilautaWidget>
                       maxScale: 2.5,
                       panEnabled: _nykyinenZoom > 1.02,
                       scaleEnabled: true,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.indigo.shade100.withValues(alpha: 0.45),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: Colors.indigo.shade400,
-                            width: 3.0,
-                          ),
-                        ),
-                        padding: const EdgeInsets.all(2.0),
-                        child: GridView.builder(
-                          physics: const NeverScrollableScrollPhysics(),
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: _koko,
-                                crossAxisSpacing: 2,
-                                mainAxisSpacing: 2,
-                              ),
-                          itemCount: _koko * _koko,
-                          itemBuilder: (context, indeksi) {
-                            return _rakennaRuutu(
-                              indeksi ~/ _koko,
-                              indeksi % _koko,
-                            );
-                          },
-                        ),
-                      ),
+                      child: _rakennaLautaKoordinaateilla(),
                     ),
                   ),
                 ),

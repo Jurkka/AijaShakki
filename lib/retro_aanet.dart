@@ -133,9 +133,7 @@ class RetroAanet {
   void soitaVaroitusPiippaus() {
     if (onkoNhlTeema) {
       // Erotuomarin lyhyt pillinvihellys
-      _soitaTaajuudet([
-        (hz: 2650.0, ms: 65, voimakkuus: 0.12),
-      ]);
+      _soitaTaajuudet([(hz: 2650.0, ms: 65, voimakkuus: 0.12)]);
       return;
     }
     _soitaTaajuudet([(hz: 659.25, ms: 45, voimakkuus: 0.11)]);

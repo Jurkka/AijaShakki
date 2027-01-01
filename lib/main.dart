@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math';
-
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart'; 
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -54,6 +53,7 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
   static const String _tasoTallennusAvain = 'pelaaja_avattu_taso_v1';
 
   bool _automaattiZoomPaalla = true;
+  bool _koordinaatitPaalla = false;
 
   // null = valikko
   // 0 = Harjoittelu, 5 = Haastaja (5 min), 3 = Mestari (3 min), -2 = Suurmestari (Se-TÄ)
@@ -97,7 +97,6 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
   SeTaMuisti _seTaMuisti = SeTaMuisti();
   final OtteluTilastoKeraaja _tilastoKeraaja = OtteluTilastoKeraaja();
   bool _seTaOdottaaKaynnistysta = false;
-  Map<String, double> _edellisetPainot = {};
 
   bool get _onkoSeTaTila => _valittuAikaMin == -1;
   bool get _onkoSuurmestari => _valittuAikaMin == -2;
@@ -266,8 +265,10 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
       barrierDismissible: false,
       builder: (_) => KehittajaDialogi(
         seTaMuisti: _seTaMuisti,
+        haeTuoreMuisti: () => _seTaMuisti,
         avattuTaso: _avattuTaso,
         onOpetaSeTa: _opetaSeTaTaustalla,
+        onLokitettuOttelu: _ajaLokitettuOttelu,
         onNollaaSeTa: _nollaaSeTaMuisti,
         onNollaaEdistyminen: _nollaaPelaajanEdistyminen,
         onPaivitaSeTaMuisti: (uusiMuisti) async {
@@ -280,6 +281,180 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
     );
   }
 
+  Future<String> _ajaLokitettuOttelu(
+    OpetusVastustaja vastustaja, {
+    double? otteluVoittoTavoite,
+  }) async {
+    final OpetusVastustaja kohde = vastustaja == OpetusVastustaja.kaikki
+        ? OpetusVastustaja.aija
+        : vastustaja;
+
+    PeliLoki.tyhjenna();
+    PeliLoki.kaytossa = true;
+    final String muoto = otteluVoittoTavoite == null
+        ? '1 lokitettu erä'
+        : '${otteluVoittoTavoite.toInt()} voiton ottelu';
+    PeliLoki.kirjaa('OTTELU', '$muoto • Vastustaja: ${kohde.kuvaus}');
+
+    final SeTaTekoaly sparrausTekoaly = SeTaTekoaly();
+    final aggressiivinenTaTi = SeTaMuisti(
+      nimi: 'Aggressiivinen TÄ-ti',
+      painot: {
+        'hyokkaysKerroin': 1.55,
+        'puolustusKerroin': 1.10,
+        'kaksoisuhkaBonus': 1.60,
+        'keskustaKerroin': 1.75,
+        'hyppyKerroin': 1.45,
+      },
+    );
+    final puolustavaMummo = SeTaMuisti(
+      nimi: 'Puolustava Mummo',
+      painot: {
+        'hyokkaysKerroin': 1.00,
+        'puolustusKerroin': 1.65,
+        'kaksoisuhkaBonus': 1.25,
+        'keskustaKerroin': 1.90,
+        'hyppyKerroin': 1.05,
+      },
+    );
+
+    double seTaPisteet = 0.0;
+    double vastustajaPisteet = 0.0;
+    bool vastustajaAloittaa = true;
+    int eraNro = 0;
+
+    while (true) {
+      eraNro++;
+      PeliLoki.kirjaa(
+        'ERÄ #$eraNro',
+        'Tilanne Se-TÄ ${seTaPisteet.toStringAsFixed(1)} – '
+            '${vastustajaPisteet.toStringAsFixed(1)} ${kohde.lyhytNimi} • '
+            'Aloittaja: ${vastustajaAloittaa ? kohde.lyhytNimi : 'Se-TÄ'}',
+      );
+
+      final simLauta = List.generate(koko, (_) => List.filled(koko, ''));
+      _seTaTekoaly.aloitaEra(
+        oletusTyyppi: _seTaMuisti.viimeisinVastustajaTyyppi,
+      );
+      sparrausTekoaly.aloitaEra(kirjaaLokiin: false);
+
+      bool vuoroVastustaja = vastustajaAloittaa;
+      int tulos = 0;
+
+      for (int siirtoNro = 1; siirtoNro <= koko * koko; siirtoNro++) {
+        final Point<int> p;
+        final String merkki;
+
+        if (vuoroVastustaja) {
+          if (kohde == OpetusVastustaja.tati) {
+            p = sparrausTekoaly.valitseSiirto(
+              simLauta,
+              aggressiivinenTaTi,
+              omaMerkki: 'X',
+              tutkimisAste: 0.15,
+              kirjaaLokiin: false,
+              kaytaVcf: false,
+              kaytaAlphaBeta: false,
+            );
+          } else if (kohde == OpetusVastustaja.mummo) {
+            p = sparrausTekoaly.valitseSiirto(
+              simLauta,
+              puolustavaMummo,
+              omaMerkki: 'X',
+              tutkimisAste: 0.15,
+              kirjaaLokiin: false,
+              kaytaVcf: false,
+              kaytaAlphaBeta: false,
+            );
+          } else {
+            final (paras, _) = _tekoaly.laskeParasSiirto(
+              simLauta,
+              _seTaMuisti.nykyinenTaso,
+              omaMerkki: 'X',
+            );
+            p = paras;
+          }
+          merkki = 'X';
+          simLauta[p.x][p.y] = merkki;
+          _seTaTekoaly.tarkkaileVastustajanSiirtoa(simLauta, p);
+          sparrausTekoaly.tarkkaileVastustajanSiirtoa(simLauta, p);
+          PeliLoki.kirjaa(
+            'VASTUSTAJA',
+            'E$eraNro #$siirtoNro ${kohde.lyhytNimi} -> (${p.x},${p.y})',
+          );
+        } else {
+          p = _seTaTekoaly.valitseSiirto(
+            simLauta,
+            _seTaMuisti,
+            omaMerkki: 'O',
+            tutkimisAste: 0.0,
+          );
+          merkki = 'O';
+          simLauta[p.x][p.y] = merkki;
+        }
+
+        _seTaTekoaly.kirjaaSiirronNeljanSuorat(
+          simLauta,
+          p,
+          merkki,
+          onOma: merkki == 'O',
+        );
+
+        if (_tekoaly.etsiVoittorivi(simLauta, p.x, p.y, merkki).isNotEmpty) {
+          tulos = (merkki == 'O') ? 1 : -1;
+          PeliLoki.kirjaa(
+            'LOPPU',
+            'Erä #$eraNro voittaja: ${merkki == 'O' ? 'Se-TÄ (O)' : '${kohde.lyhytNimi} (X)'} siirrolla #$siirtoNro',
+          );
+          break;
+        }
+        vuoroVastustaja = !vuoroVastustaja;
+      }
+
+      if (tulos == 0) {
+        final int xNeloset = _etsiNeljanSuoratSim(simLauta, 'X');
+        final int oNeloset = _etsiNeljanSuoratSim(simLauta, 'O');
+        if (oNeloset > xNeloset) {
+          tulos = 1;
+        } else if (xNeloset > oNeloset) {
+          tulos = -1;
+        }
+        PeliLoki.kirjaa(
+          'LOPPU',
+          'Erä #$eraNro lauta täynnä • 4:n suorat Se-TÄ $oNeloset – $xNeloset ${kohde.lyhytNimi}',
+        );
+      }
+
+      if (tulos > 0) {
+        seTaPisteet += 1.0;
+      } else if (tulos < 0) {
+        vastustajaPisteet += 1.0;
+      } else {
+        seTaPisteet += 0.5;
+        vastustajaPisteet += 0.5;
+      }
+
+      _seTaTekoaly.opiErasta(_seTaMuisti, tulos: tulos);
+      vastustajaAloittaa = !vastustajaAloittaa;
+
+      if (otteluVoittoTavoite == null ||
+          seTaPisteet >= otteluVoittoTavoite ||
+          vastustajaPisteet >= otteluVoittoTavoite) {
+        PeliLoki.kirjaa(
+          'OTTELU LOPPU',
+          'Lopputulos: Se-TÄ ${seTaPisteet.toStringAsFixed(1)} – '
+              '${vastustajaPisteet.toStringAsFixed(1)} ${kohde.lyhytNimi}',
+        );
+        break;
+      }
+    }
+
+    await _tallennaSeTaMuisti();
+    final lokiTeksti = PeliLoki.haeTekstina();
+    PeliLoki.kaytossa = false;
+    return lokiTeksti;
+  }
+
   bool get _onkoEraKesken {
     if (_kierrosLoppu || _otteluLoppu || _onkoSeTaTila) return false;
     return _lauta.any((rivi) => rivi.any((ruutu) => ruutu != ''));
@@ -287,11 +462,6 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
 
   String _valitse(List<String> lista) =>
       lista[_satunnainen.nextInt(lista.length)];
-
-  void _vaihdaMykistys() {
-    setState(() => _aanet.mykistetty = !_aanet.mykistetty);
-    if (!_aanet.mykistetty) _aanet.soitaNappi();
-  }
 
   void _aloitaOtteluAjalla(int minuutit) {
     _aanet.soitaNappi();
@@ -317,7 +487,6 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
       _valittuAikaMin = null;
     });
   }
-
 
   void _kaynnistaEranAjastin() {
     _ajastin?.cancel();
@@ -413,6 +582,8 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
       _pelaajaAloittaa = true;
     }
 
+    _tilastoKeraaja.aloitaEra(pelaajaAloittaa: _pelaajaAloittaa);
+
     _lauta = List.generate(koko, (_) => List.filled(koko, ''));
     _voittorivi = [];
     _uhkaRivi = [];
@@ -422,7 +593,10 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
     _lautaKey.currentState?.nollaaNakyma();
     _kaynnistaEranAjastin();
     if (_onkoSeTaTila) {
-      _seTaTekoaly.aloitaEra();
+      _seTaTekoaly.aloitaEra(
+        oletusTyyppi: _seTaMuisti.viimeisinVastustajaTyyppi,
+      );
+
       if (nollaaOttelu) {
         _seTaOdottaaKaynnistysta = true;
         _tietokoneMiettii = false;
@@ -439,8 +613,11 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
         _aijaVsSeTaVuoro(onAijanVuoro: _pelaajaAloittaa);
       });
       return;
+    } else if (_onkoSuurmestari) {
+      _seTaTekoaly.aloitaEra(
+        oletusTyyppi: _seTaMuisti.viimeisinVastustajaTyyppi,
+      );
     }
-
 
     if (_pelaajaAloittaa) {
       _tietokoneMiettii = false;
@@ -468,6 +645,9 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
       if (_lauta[r][s] == '') {
         _lauta[r][s] = vuoroX ? 'X' : 'O';
         _viimeisinSiirto = Point<int>(r, s);
+        if (vuoroX) {
+          _seTaTekoaly.tarkkaileVastustajanSiirtoa(_lauta, Point<int>(r, s));
+        }
         vuoroX = !vuoroX;
         avausMaara++;
       }
@@ -487,7 +667,6 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
       _aijaVsSeTaVuoro(onAijanVuoro: _pelaajaAloittaa);
     });
   }
-
 
   void _aijaVsSeTaVuoro({required bool onAijanVuoro}) {
     if (!mounted || _kierrosLoppu || _otteluLoppu || !_onkoSeTaTila) return;
@@ -564,22 +743,23 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
         _aijaVsSeTaVuoro(onAijanVuoro: !onAijanVuoro);
       });
     }
-    }
+  }
+
   Future<void> _opetaSeTaTaustalla(
     int erienMaara, {
+    OpetusVastustaja vastustaja = OpetusVastustaja.kaikki,
     void Function(int tehty, int yhteensa, double tappioPros)? onEdistyminen,
   }) async {
     _aanet.soitaNappi();
     _ajastin?.cancel();
 
-    _edellisetPainot = Map<String, double>.from(_seTaMuisti.painot);
     setState(() {
       _tietokoneMiettii = true;
       _seTaOdottaaKaynnistysta = false;
-      _tilaTeksti = 'Opetetaan 0 / $erienMaara erää (Äijä, TÄ-ti & Mummo)...';
+      _tilaTeksti = 'Opetetaan 0 / $erienMaara erää (${vastustaja.kuvaus})...';
     });
 
-    await Future.delayed(const Duration(milliseconds: 40));
+    await Future.delayed(const Duration(milliseconds: 16));
     if (!mounted) return;
 
     bool aijaAloittaa = true;
@@ -590,31 +770,39 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
     final SeTaMuisti aggressiivinenTaTi = SeTaMuisti(
       nimi: 'Aggressiivinen TÄ-ti',
       painot: {
-        'hyokkaysKerroin': 1.55,
-        'puolustusKerroin': 1.10,
-        'kaksoisuhkaBonus': 1.60,
-        'keskustaKerroin': 1.75,
-        'hyppyKerroin': 1.45,
+        'hyokkaysKerroin': 1.25,
+        'puolustusKerroin': 0.95,
+        'kaksoisuhkaBonus': 1.20,
+        'keskustaKerroin': 1.15,
+        'hyppyKerroin': 1.15,
       },
     );
     final SeTaMuisti puolustavaMummo = SeTaMuisti(
       nimi: 'Puolustava Mummo',
       painot: {
-        'hyokkaysKerroin': 1.00,
-        'puolustusKerroin': 1.65,
-        'kaksoisuhkaBonus': 1.25,
-        'keskustaKerroin': 1.90,
-        'hyppyKerroin': 1.05,
+        'hyokkaysKerroin': 0.90,
+        'puolustusKerroin': 1.25,
+        'kaksoisuhkaBonus': 1.05,
+        'keskustaKerroin': 1.20,
+        'hyppyKerroin': 0.95,
       },
     );
 
     for (int era = 0; era < erienMaara; era++) {
       final simLauta = List.generate(koko, (_) => List.filled(koko, ''));
-      _seTaTekoaly.aloitaEra();
+      _seTaTekoaly.aloitaEra(
+        oletusTyyppi: _seTaMuisti.viimeisinVastustajaTyyppi,
+      );
       sparrausTekoaly.aloitaEra();
 
-      final int vastustajaTyyppi = era % 3;
+      final int vastustajaTyyppi = switch (vastustaja) {
+        OpetusVastustaja.kaikki => era % 3,
+        OpetusVastustaja.aija => 0,
+        OpetusVastustaja.tati => 1,
+        OpetusVastustaja.mummo => 2,
+      };
       final bool setaAloittiEran = !aijaAloittaa;
+
       bool vuoroAija = aijaAloittaa;
       int tulos = 0;
       final int aijanTaso = _seTaMuisti.nykyinenTaso;
@@ -644,16 +832,18 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
               simLauta,
               aggressiivinenTaTi,
               omaMerkki: 'X',
-              tutkimisAste: 0.20,
+              tutkimisAste: 0.42,
               onOpetus: true,
+              kaytaVcf: false,
             );
           } else if (vastustajaTyyppi == 2) {
             p = sparrausTekoaly.valitseSiirto(
               simLauta,
               puolustavaMummo,
               omaMerkki: 'X',
-              tutkimisAste: 0.20,
+              tutkimisAste: 0.42,
               onOpetus: true,
+              kaytaVcf: false,
             );
           } else {
             final (paras, _) = _tekoaly.laskeParasSiirto(
@@ -669,7 +859,7 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
             simLauta,
             _seTaMuisti,
             omaMerkki: 'O',
-            onOpetus: kokonaisSiirrot <= 12,
+            onOpetus: false,
           );
           merkki = 'O';
         }
@@ -708,12 +898,14 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
         vuoroAija = !vuoroAija;
       }
       if (tulos == 0) {
-  final int xNeloset = _etsiNeljanSuoratSim(simLauta, 'X');
-  final int oNeloset = _etsiNeljanSuoratSim(simLauta, 'O');
-  if (oNeloset > xNeloset) tulos = 1;
-  else if (xNeloset > oNeloset) tulos = -1;
-}
-
+        final int xNeloset = _etsiNeljanSuoratSim(simLauta, 'X');
+        final int oNeloset = _etsiNeljanSuoratSim(simLauta, 'O');
+        if (oNeloset > xNeloset) {
+          tulos = 1;
+        } else if (xNeloset > oNeloset) {
+          tulos = -1;
+        }
+      }
 
       final String sormenjalki = siirtoHistoria.join(';');
       final bool onkoUniikki = nahdytPelit.add(sormenjalki);
@@ -730,20 +922,15 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
       );
       aijaAloittaa = !aijaAloittaa;
 
-       if ((era + 1) % 10 == 0 || era + 1 == erienMaara) {
-        onEdistyminen?.call(
-          era + 1,
-          erienMaara,
-          _seTaMuisti.tappioProsentti,
-        );
+      if ((era + 1) % 10 == 0 || era + 1 == erienMaara) {
         if (!mounted) return;
         setState(() {
           _tilaTeksti =
               'Opetetaan ${era + 1} / $erienMaara erää • Tappio (50 erää): ${_seTaMuisti.tappioProsentti.toStringAsFixed(1)} %';
         });
-        await Future.delayed(Duration.zero);
+        onEdistyminen?.call(era + 1, erienMaara, _seTaMuisti.tappioProsentti);
+        await Future.delayed(const Duration(milliseconds: 16));
       }
-
     }
 
     await _tallennaSeTaMuisti();
@@ -757,9 +944,8 @@ class _AijaShakkiPeliState extends State<AijaShakkiPeli> {
       _kierrosLoppu = true;
       _otteluLoppu = false;
       _tietokoneMiettii = false;
-_tilaTeksti =
-    'Opetettu $erienMaara erää (uniikit: ${uniikkiProsentti.toStringAsFixed(0)} %) • Tappio (50 erää): ${_seTaMuisti.tappioProsentti.toStringAsFixed(1)} %';
-
+      _tilaTeksti =
+          'Opetettu $erienMaara erää (uniikit: ${uniikkiProsentti.toStringAsFixed(0)} %) • Tappio (50 erää): ${_seTaMuisti.tappioProsentti.toStringAsFixed(1)} %';
     });
   }
 
@@ -782,7 +968,7 @@ _tilaTeksti =
           Point<int>(rivi, sarake),
         );
       }
-      _viimeisinSiirto = Point(rivi, sarake);
+      _viimeisinSiirto = Point<int>(rivi, sarake);
       _uhkaRivi = [];
       _onkoVakavaUhka = false;
       if (!_tarkistaVoitto(rivi, sarake, 'X')) {
@@ -872,16 +1058,12 @@ _tilaTeksti =
     _tietokoneMiettii = false;
     _onkoVakavaUhka = false;
     _ajastin?.cancel();
-    if (_onkoSuurmestari ) {
+
+    if (_onkoSuurmestari) {
       _seTaTekoaly.opiErasta(_seTaMuisti, tulos: 0);
       _tallennaSeTaMuisti();
-      if (_onkoSeTaTila) {
-        _tietokoneMiettii = false;
-        _aanet.soitaNappi();
-        _tilaTeksti = '$syyTeksti Näytöserä tasan!';
-        return;
-      }
     }
+
     if (_onkoSuurmestari || _onkoTaso2Tai3) {
       _tilastoKeraaja.kirjaaEranTulos(pelaajaVoitti: false);
     }
@@ -890,9 +1072,11 @@ _tilaTeksti =
     _aijanPisteet += 0.5;
     final pisteetTeksti =
         '${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}';
+
     if (_pelaajanPisteet >= otteluVoittoRaja &&
         _aijanPisteet >= otteluVoittoRaja) {
       _otteluLoppu = true;
+      _aanet.soitaNappi();
       _tilaTeksti = '$syyTeksti Ottelu päättyi tasan ($pisteetTeksti)!';
       _aijanKommentti = _onkoHarjoittelu
           ? 'Huikea trilleri, molemmat 3 pisteessä! Otetaanko ratkaiseva uusinta?'
@@ -900,7 +1084,11 @@ _tilaTeksti =
     } else if (_pelaajanPisteet >= otteluVoittoRaja) {
       _naytaSuurmestariAnalyysiJosVoitto();
       _otteluLoppu = true;
-      _aanet.soitaOtteluVoitto();
+      if (_onkoSeTaTila) {
+        _aanet.soitaNappi();
+      } else {
+        _aanet.soitaOtteluVoitto();
+      }
       final avausViesti = _onkoSeTaTila
           ? ''
           : _tarkistaTasonAvausOtteluVoitosta();
@@ -912,6 +1100,7 @@ _tilaTeksti =
           : null;
     } else if (_aijanPisteet >= otteluVoittoRaja) {
       _otteluLoppu = true;
+      _aanet.soitaNappi();
       _naytaKehitysAnalyysiJosTappio();
       final voittaja = (_onkoSeTaTila || _onkoSuurmestari) ? 'Se-TÄ' : 'Äijä';
       _tilaTeksti =
@@ -920,6 +1109,7 @@ _tilaTeksti =
           ? 'Tiukka loppu! Puolikas piste riitti minulle otteluvoittoon. Revanssi?'
           : null;
     } else {
+      _aanet.soitaNappi();
       _tilaTeksti = '$syyTeksti Molemmille 0,5 p ($pisteetTeksti).';
       _aijanKommentti = _onkoHarjoittelu ? harjoitteluKommentti : null;
     }
@@ -929,10 +1119,10 @@ _tilaTeksti =
     final List<List<Point<int>>> suorat = [];
     final int koko = _lauta.length;
     const suunnat = <Point<int>>[
-      Point(0, 1),
-      Point(1, 0),
-      Point(1, 1),
-      Point(1, -1),
+      Point<int>(0, 1),
+      Point<int>(1, 0),
+      Point<int>(1, 1),
+      Point<int>(1, -1),
     ];
     for (int r = 0; r < koko; r++) {
       for (int s = 0; s < koko; s++) {
@@ -957,7 +1147,7 @@ _tilaTeksti =
               ns >= 0 &&
               ns < koko &&
               _lauta[nr][ns] == merkki) {
-            rivi.add(Point(nr, ns));
+            rivi.add(Point<int>(nr, ns));
             nr += dr;
             ns += ds;
           }
@@ -969,13 +1159,14 @@ _tilaTeksti =
     }
     return suorat;
   }
+
   int _etsiNeljanSuoratSim(List<List<String>> lauta, String merkki) {
     int lukumaara = 0;
     const suunnat = <Point<int>>[
-      Point(0, 1),
-      Point(1, 0),
-      Point(1, 1),
-      Point(1, -1),
+      Point<int>(0, 1),
+      Point<int>(1, 0),
+      Point<int>(1, 1),
+      Point<int>(1, -1),
     ];
     for (int r = 0; r < koko; r++) {
       for (int s = 0; s < koko; s++) {
@@ -1023,21 +1214,15 @@ _tilaTeksti =
     _tietokoneMiettii = false;
     _onkoVakavaUhka = false;
     _ajastin?.cancel();
-    if (_onkoSuurmestari ) {
+
+    if (_onkoSuurmestari) {
       _seTaTekoaly.opiErasta(
         _seTaMuisti,
         tulos: voittajaMerkki == 'O' ? 1 : -1,
       );
       _tallennaSeTaMuisti();
-      if (_onkoSeTaTila) {
-        _tietokoneMiettii = false;
-        _aanet.soitaNappi();
-        _tilaTeksti = voittajaMerkki == 'O'
-            ? 'Se-TÄ (O) voitti näytöserän!'
-            : 'Äijä (X) voitti näytöserän!';
-        return;
-      }
     }
+
     if (_onkoSuurmestari || _onkoTaso2Tai3) {
       _tilastoKeraaja.kirjaaEranTulos(pelaajaVoitti: voittajaMerkki == 'X');
     }
@@ -1050,7 +1235,11 @@ _tilaTeksti =
       if (_pelaajanPisteet >= otteluVoittoRaja) {
         _naytaSuurmestariAnalyysiJosVoitto();
         _otteluLoppu = true;
-        _aanet.soitaOtteluVoitto();
+        if (_onkoSeTaTila) {
+          _aanet.soitaNappi();
+        } else {
+          _aanet.soitaOtteluVoitto();
+        }
         final avausViesti = _onkoSeTaTila
             ? ''
             : _tarkistaTasonAvausOtteluVoitosta();
@@ -1064,7 +1253,11 @@ _tilaTeksti =
                   'Onneksi olkoon mestari! Voitit koko ottelun tyylillä!')
             : null;
       } else {
-        _aanet.soitaEraVoitto();
+        if (_onkoSeTaTila) {
+          _aanet.soitaNappi();
+        } else {
+          _aanet.soitaEraVoitto();
+        }
         _tilaTeksti =
             customEraTeksti ??
             (_onkoSeTaTila
@@ -1079,7 +1272,11 @@ _tilaTeksti =
       _aijanPisteet += 1.0;
       final pisteet =
           '${_muotoilePisteet(_pelaajanPisteet)}–${_muotoilePisteet(_aijanPisteet)}';
-      _aanet.soitaTappioTaiAikaLoppu();
+      if (_onkoSeTaTila) {
+        _aanet.soitaNappi();
+      } else {
+        _aanet.soitaTappioTaiAikaLoppu();
+      }
       if (_aijanPisteet >= otteluVoittoRaja) {
         _otteluLoppu = true;
         _naytaKehitysAnalyysiJosTappio();
@@ -1202,7 +1399,6 @@ _tilaTeksti =
     return 'Mestari (3 min)';
   }
 
-
   Widget _muteNappi() {
     final IconData ikoni;
     final String vihje;
@@ -1241,7 +1437,6 @@ _tilaTeksti =
       },
     );
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -1283,7 +1478,7 @@ _tilaTeksti =
                         GestureDetector(
                           onTap: _kasitteleSalainenOtsikkoNapautus,
                           child: const Text(
-                            'ÄijäShakki 3.0',
+                            'ÄijäShakki 3.1',
                             style: TextStyle(
                               fontSize: 30,
                               fontWeight: FontWeight.w900,
@@ -1469,15 +1664,11 @@ _tilaTeksti =
                             ],
                           ),
                         ),
-                        _pisteKortti(
-                          'Se-TÄ (O)',
-                          _aijanPisteet,
-                          Colors.purple,
-                        ),
+                        _pisteKortti('Se-TÄ (O)', _aijanPisteet, Colors.purple),
                       ],
                     )
                   else
-                   Row(
+                    Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         _pisteKortti(
@@ -1582,13 +1773,20 @@ _tilaTeksti =
                     child: Center(
                       child: PelilautaWidget(
                         automaattiZoomPaalla: _automaattiZoomPaalla,
+                        koordinaatitPaalla: _koordinaatitPaalla,
                         onVaihdaAutomaattiZoom: () {
                           setState(
                             () =>
                                 _automaattiZoomPaalla = !_automaattiZoomPaalla,
                           );
                         },
+                        onVaihdaKoordinaatit: () {
+                          setState(
+                            () => _koordinaatitPaalla = !_koordinaatitPaalla,
+                          );
+                        },
                         key: _lautaKey,
+
                         lauta: _lauta,
                         voittorivi: _voittorivi,
                         uhkaRivi: _uhkaRivi,
@@ -1646,8 +1844,6 @@ _tilaTeksti =
                           ),
                         ),
                       ] else ...[
-
-  
                         Flexible(
                           child: FilledButton.icon(
                             onPressed: _kasitteleAlapainike,
